@@ -3,3 +3,16 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - externalsecret-snmp-exporter-auths.yaml
+
+# Grafana's sidecar (searchNamespace: ALL) auto-discovers any ConfigMap labeled grafana_dashboard:
+# "1". Hand-built: community MikroTik dashboards target MKTXP/mikrotik-exporter metric names, not
+# snmp_exporter's mikrotik module. Every query was checked against live Prometheus.
+configMapGenerator:
+  - name: grafana-dashboard-mikrotik-snmp
+    files:
+      - dashboards/mikrotik-snmp.json
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"

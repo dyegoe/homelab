@@ -160,7 +160,8 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 - Network switch: Mikrotik CSS326-24G-2S+, SwOS v2.19, `172.31.85.3` (`switch-ee`)
 - Monitoring: all three are polled over SNMP by the `snmp-exporter` addon (#248). The routers use
   SNMPv3 (user `snmp-exporter`, SHA256/AES, allow-listed to `172.31.86.0/24`); the switch uses
-  SNMPv2c. Credentials are in the 1Password item `homelab-snmp-exporter`
+  SNMPv2c. Credentials are in the 1Password item `homelab-snmp-exporter`. Grafana dashboard:
+  **MikroTik (SNMP)** (`addons/snmp-exporter/dashboards/mikrotik-snmp.json`)
 - VLAN 86 CIDR: 172.31.86.0/24
   - Gateway: 172.31.86.1
 - VIP for API server: 172.31.86.10 (k8s.nodes.ee)
