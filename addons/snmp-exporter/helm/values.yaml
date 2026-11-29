@@ -73,9 +73,11 @@ serviceMonitor:
       target: 172.31.85.2
       module: [if_mib, system, mikrotik]
       auth: [mikrotik_v3]
+    # SwOS answers only part of the mikrotik module: CPU temperature, firmware, serial and the SFP
+    # table. Empty SFP slots report temperature 4294967168 (-128 as unsigned), a "no reading" value.
     - name: switch # CSS326-24G-2S+, SwOS
       target: 172.31.85.3
-      module: [if_mib, system]
+      module: [if_mib, system, mikrotik]
       auth: [switch_v2]
   selfMonitor:
     enabled: true
