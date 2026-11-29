@@ -1,0 +1,86 @@
+---
+# Backup and WAL archiving alerts for every CNPG Cluster that backs up with the Barman Cloud
+# Plugin (#134). Picked up by kube-prometheus-stack's Prometheus from any namespace
+# (ruleSelectorNilUsesHelmValues: false). Each Cluster needs its own PodMonitor (port `metrics`) in
+# the app's overlay, or none of these series exist; see catering-calculator's
+# deploy/overlays/prd/podmonitor.yaml.
+#
+# Metric sources:
+# - barman_cloud_cloudnative_pg_io_*: exported by the plugin through the instance manager, and they
+#   replace the deprecated cnpg_collector_*backup* metrics, which stay 0 with `method: plugin`
+#   (https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.16.0/web/docs/observability.md).
+#   Every instance reports the same value, hence max by (namespace).
+# - cnpg_pg_stat_archiver_*: CNPG's default monitoring queries (pg_stat_archiver), primary only.
+# - cnpg_collector_pg_wal_archive_status: count of WAL files in pg_wal/archive_status per instance.
+#
+# Not alerted on purpose: "no WAL archived for N hours". archive_timeout only forces a segment
+# switch when there were writes, so an idle database legitimately archives nothing for hours.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cnpg-backup
+  namespace: cnpg-system
+  labels:
+    app.kubernetes.io/name: cloudnative-pg
+    app.kubernetes.io/instance: cloudnative-pg
+    app.kubernetes.io/managed-by: argocd
+spec:
+  groups:
+    - name: cnpg-backup
+      rules:
+        - alert: CNPGWALArchivingFailing
+          expr: cnpg_pg_stat_archiver_last_failed_time > cnpg_pg_stat_archiver_last_archived_time
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: WAL archiving is failing for {{ $labels.namespace }}
+            description: >-
+              The primary {{ $labels.pod }} has failed to archive WAL since its last successful
+              archive, so point-in-time recovery stops at that point and WAL is piling up on its
+              PVC. Check the ContinuousArchiving condition on the Cluster
+              (`kubectl -n {{ $labels.namespace }} get clusters.postgresql.cnpg.io -o yaml`), the
+              plugin-barman-cloud sidecar logs, and that the R2 credentials Secret is synced and the
+              token is still valid.
+            runbook_url: https://github.com/dyegoe/homelab/issues/134
+        - alert: CNPGWALArchiveBacklog
+          expr: max by (namespace, pod) (cnpg_collector_pg_wal_archive_status{value="ready"}) > 10
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $value }} WAL files waiting to be archived on {{ $labels.pod }}"
+            description: >-
+              More than 10 WAL segments in {{ $labels.namespace }} have been waiting for the archiver
+              for 30 minutes. This catches a stalled archiver even when it isn't reporting
+              failures. Same checks as CNPGWALArchivingFailing.
+            runbook_url: https://github.com/dyegoe/homelab/issues/134
+        - alert: CNPGBackupFailed
+          expr: >-
+            max by (namespace) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp)
+            > max by (namespace) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: The latest CNPG base backup in {{ $labels.namespace }} failed
+            description: >-
+              The most recent base backup failed after the last successful one. Check
+              `kubectl -n {{ $labels.namespace }} get backups.postgresql.cnpg.io` (`kubectl get
+              backup` resolves to Longhorn's CRD) and the failed Backup's `.status.error`.
+            runbook_url: https://github.com/dyegoe/homelab/issues/134
+        - alert: CNPGBackupTooOld
+          expr: >-
+            time() - max by (namespace) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
+            > 26 * 3600
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: No successful CNPG base backup in {{ $labels.namespace }} for over 26h
+            description: >-
+              The last successful base backup is {{ $value | humanizeDuration }} old, but the
+              ScheduledBackup runs daily. This also fires when a backup never starts (no failure is
+              recorded then), and when the plugin is enabled but no backup has ever completed.
+              Check the ScheduledBackup and the Backup objects in {{ $labels.namespace }}.
+            runbook_url: https://github.com/dyegoe/homelab/issues/134
