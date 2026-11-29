@@ -62,18 +62,20 @@ serviceMonitor:
   relabelings:
     - sourceLabels: [__param_target]
       targetLabel: instance
+  # `auth` must be a list, like `module`: the chart prints it verbatim and the ServiceMonitor CRD
+  # types every params value as an array (a bare string is rejected at sync).
   params:
     - name: chateau # Chateau 5G ax, gateway and CAPsMAN controller
       target: 172.31.85.1
       module: [if_mib, system, mikrotik]
-      auth: mikrotik_v3
+      auth: [mikrotik_v3]
     - name: hap # hAP ax², CAPsMAN-managed AP
       target: 172.31.85.2
       module: [if_mib, system, mikrotik]
-      auth: mikrotik_v3
+      auth: [mikrotik_v3]
     - name: switch # CSS326-24G-2S+, SwOS
       target: 172.31.85.3
       module: [if_mib, system]
-      auth: switch_v2
+      auth: [switch_v2]
   selfMonitor:
     enabled: true
