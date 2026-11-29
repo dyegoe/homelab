@@ -63,3 +63,9 @@ spec:
       kind: "*"
     - group: postgresql.cnpg.io
       kind: Cluster
+    # Postgres backups to R2 via the Barman Cloud Plugin (#134): the app's overlay defines where
+    # backups go (ObjectStore) and when base backups run (ScheduledBackup).
+    - group: postgresql.cnpg.io
+      kind: ScheduledBackup
+    - group: barmancloud.cnpg.io
+      kind: ObjectStore
