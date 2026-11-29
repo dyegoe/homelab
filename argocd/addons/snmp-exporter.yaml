@@ -1,0 +1,45 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: snmp-exporter
+  namespace: argocd
+  annotations:
+    # After kube-prometheus-stack (-1, ServiceMonitor CRDs come from prometheus-operator-crds at -8)
+    # and external-secrets (-5, for the auths Secret).
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: addons
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus-snmp-exporter
+      targetRevision: 9.21.1
+      helm:
+        releaseName: snmp-exporter
+        valueFiles:
+          - $values/addons/snmp-exporter/helm/values.yaml
+    # Source to provide references for Helm values
+    - repoURL: https://github.com/dyegoe/homelab.git
+      targetRevision: main
+      ref: values
+    # Source to provide references for Kustomize bases
+    - repoURL: https://github.com/dyegoe/homelab.git
+      targetRevision: main
+      path: addons/snmp-exporter
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

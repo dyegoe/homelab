@@ -24,3 +24,4 @@ resources:
   - argo-rollouts.yaml
   - omni-backup-check.yaml
   - plugin-barman-cloud.yaml
+  - snmp-exporter.yaml
