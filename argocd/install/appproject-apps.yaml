@@ -69,3 +69,7 @@ spec:
       kind: ScheduledBackup
     - group: barmancloud.cnpg.io
       kind: ObjectStore
+    # Prometheus scraping for an app's CNPG Cluster (#134). CNPG deprecated
+    # spec.monitoring.enablePodMonitor in favour of a PodMonitor you manage yourself.
+    - group: monitoring.coreos.com
+      kind: PodMonitor
