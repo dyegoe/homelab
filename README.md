@@ -123,7 +123,12 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
     - [Known log noise (resolved in Kubernetes v1.37)](#known-log-noise-resolved-in-kubernetes-v137)
   - [Storage (Longhorn)](#storage-longhorn)
     - [Backups (Cloudflare R2)](#backups-cloudflare-r2)
+    - [Volume health alerts](#volume-health-alerts)
     - [Known issue (mitigated): removed system snapshot never purged, volume uses ~2x its size](#known-issue-mitigated-removed-system-snapshot-never-purged-volume-uses-2x-its-size)
+  - [Postgres backups (CloudNativePG → R2)](#postgres-backups-cloudnativepg--r2)
+    - [How it's wired](#how-its-wired)
+    - [Enabling backups on an existing Cluster: gotchas](#enabling-backups-on-an-existing-cluster-gotchas)
+    - [Recovery runbook and drill](#recovery-runbook-and-drill)
   - [Bootstrap sequence summary](#bootstrap-sequence-summary)
   - [Development (pre-commit hooks)](#development-pre-commit-hooks)
 
@@ -1729,6 +1734,8 @@ Cloudflare dashboard, with an R2 API token scoped to **Object Read & Write on th
 checked 2026-10-20; the free tier does not apply to Infrequent Access, so don't use that class). The
 small volumes fit in the free tier. Prometheus (~50 GB) and Loki (~9 GB) are re-creatable telemetry
 and would be nearly all the billable bytes (~$0.60-0.75/month), so they are **not** backed up.
+CloudNativePG volumes aren't opted in either: Postgres is backed up by the database itself, with
+point-in-time recovery. See [Postgres backups](#postgres-backups-cloudnativepg--r2).
 
 | Piece                                                                                                                                               | File                                                                                               |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -1883,6 +1890,189 @@ the run most likely to fail is exactly the one after a rebuild, when the stuck s
   re-prune after all: capture the engine's `status.purgeStatus` and the instance-manager log around
   the job, then file it upstream at [longhorn/longhorn](https://github.com/longhorn/longhorn/issues)
   and record the link here.
+
+## Postgres backups (CloudNativePG → R2)
+
+Apps that run their own CloudNativePG `Cluster` back it up with the
+[Barman Cloud Plugin](https://github.com/cloudnative-pg/plugin-barman-cloud) (addon
+`plugin-barman-cloud`, in `cnpg-system`). It takes base backups and archives WAL continuously, so
+recovery can go to any point in time, not just the last backup. Recovery always builds a **new**
+`Cluster` from the bucket. catering-calculator prd is the first and only user so far, tracked in
+[#134](https://github.com/dyegoe/homelab/issues/134). Dev databases are rebuildable and aren't
+backed up.
+
+**Why not Longhorn backups.** A Longhorn backup of a Postgres volume is crash-consistent only, has no
+point-in-time recovery, and would back up the standby's identical copy too. So CNPG volumes stay on
+the default StorageClass, outside the Longhorn `backup` group.
+
+### How it's wired
+
+The backup objects live in the **app's repo**, in its prd overlay, because the `Cluster` they
+attach to is app state. This repo provides the plugin, the AppProject permissions and the alerts.
+
+| Piece                                                                                           | Where                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plugin (chart `plugin-barman-cloud`, needs cert-manager and CNPG ≥ 1.30)                        | [`argocd/addons/plugin-barman-cloud.yaml`](argocd/addons/plugin-barman-cloud.yaml)                                                                   |
+| `apps` AppProject allows `ObjectStore`, `ScheduledBackup`, `PodMonitor`                         | [`argocd/install/appproject-apps.yaml`](argocd/install/appproject-apps.yaml)                                                                         |
+| R2 bucket `catering-calculator-pg-backup`, token scoped to it (Object Read & Write)             | Cloudflare dashboard, by hand. 1Password item `homelab-catering-calculator-r2-backup`. Renewal: [#256](https://github.com/dyegoe/homelab/issues/256) |
+| ExternalSecret, `ObjectStore` (gzip, `retentionPolicy: 30d`), daily `ScheduledBackup` 03:00 UTC | app repo `deploy/overlays/prd/`                                                                                                                      |
+| `spec.plugins` with `isWALArchiver: true` on the `Cluster`                                      | app repo `deploy/overlays/prd/postgres-cluster-patch.yaml`                                                                                           |
+| `PodMonitor` (port `metrics`); without it none of the alerts below can fire                     | app repo `deploy/overlays/prd/podmonitor.yaml`                                                                                                       |
+| Alerts (Telegram)                                                                               | [`addons/cloudnative-pg/prometheusrule-cnpg-backup.yaml`](addons/cloudnative-pg/prometheusrule-cnpg-backup.yaml)                                     |
+
+The bucket layout is `s3://<bucket>/<cluster name>/{base,wals}/`. The folder name is the source
+`Cluster`'s name, which is what `serverName` refers to at recovery time.
+
+**Alerts:**
+
+- `CNPGWALArchivingFailing`: the primary's last failed archive is newer than its last success (15m).
+- `CNPGWALArchiveBacklog`: more than 10 WAL files are waiting to be archived (30m).
+- `CNPGBackupFailed`: the last failed base backup is newer than the last successful one.
+- `CNPGBackupTooOld`: no successful base backup for 26h. This also catches a backup that never starts.
+
+The backup alerts use the plugin's `barman_cloud_cloudnative_pg_io_*` metrics. The in-core
+`cnpg_collector_*backup*` metrics are deprecated and stay `0` with `method: plugin`
+([plugin docs](https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.16.0/web/docs/observability.md)).
+There's deliberately no "nothing archived for N hours" alert: `archive_timeout` only switches WAL
+segments when something was written, so an idle database archives nothing for hours.
+
+Checking by hand (`kubectl get backup` resolves to Longhorn's CRD, so use the full name):
+
+```bash
+kubectl -n catering-calculator-prd get backups.postgresql.cnpg.io
+kubectl -n catering-calculator-prd get clusters.postgresql.cnpg.io catering-calculator \
+  -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}'   # ContinuousArchiving, LastBackupSucceeded
+```
+
+### Enabling backups on an existing Cluster: gotchas
+
+Found while turning this on for catering-calculator prd on 2026-11-29:
+
+1. **The old primary gets stuck at shutdown.** Adding `spec.plugins` to a running Cluster rolls the
+   pods to inject the sidecar. With the default `primaryUpdateMethod: restart`, the old primary
+   restarts in place. While it shuts down it already runs the plugin's `archive_command`, but it has
+   no sidecar, so it can't archive its last WAL (`wal archive plugin is not available`). It then
+   blocks its own shutdown for up to `stopDelay` (1800s by default). prd had about 3.5 minutes with
+   no database. To avoid this, set `primaryUpdateMethod: switchover` first, so the already-updated
+   standby gets promoted. If it does get stuck, `kubectl delete pod <old primary> --force
+--grace-period=0` is safe: WAL that wasn't archived stays on the PVC, and the new pod uploads it.
+2. **ESO's 1Password SDK provider takes `<item>/<field>` in `remoteRef.key`** for `data` entries.
+   `property` only works with `dataFrom.extract`. Getting it wrong gives `secret reference has
+invalid format - must be "op://<vault>/<item>/[section/]field"`.
+3. **`immediate: true` on the ScheduledBackup races the sidecar.** It fires at sync time, before any
+   instance has the sidecar, and fails with `requested plugin is not available`. Take the first
+   base backup by hand once the rollout is done (manifest below).
+4. **Merge order:** the homelab AppProject change has to be live before the app repo change syncs,
+   or the `apps` project denies the whole prd sync.
+
+On-demand base backup (mutating, run it yourself):
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: catering-calculator-manual-<date>
+  namespace: catering-calculator-prd
+spec:
+  cluster:
+    name: catering-calculator
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+```
+
+### Recovery runbook and drill
+
+Recovery creates a new Cluster that bootstraps from the bucket. The same steps work as a drill into a
+scratch namespace, or as a real restore into the app's namespace (stop the app first, and give the
+new Cluster the name the app expects). Mutating, run it yourself.
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cnpg-restore-drill
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: catering-calculator-r2-backup
+  namespace: cnpg-restore-drill
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: onepassword
+  target:
+    name: catering-calculator-r2-backup
+    creationPolicy: Owner
+  data:
+    - secretKey: AWS_ACCESS_KEY_ID
+      remoteRef:
+        key: homelab-catering-calculator-r2-backup/AWS_ACCESS_KEY_ID
+    - secretKey: AWS_SECRET_ACCESS_KEY
+      remoteRef:
+        key: homelab-catering-calculator-r2-backup/AWS_SECRET_ACCESS_KEY
+---
+# The plugin reads the ObjectStore from the recovering Cluster's own namespace.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: catering-calculator-r2
+  namespace: cnpg-restore-drill
+spec:
+  configuration:
+    destinationPath: s3://catering-calculator-pg-backup/
+    endpointURL: https://<account-id>.r2.cloudflarestorage.com # AWS_ENDPOINTS in the 1Password item
+    s3Credentials:
+      accessKeyId:
+        { name: catering-calculator-r2-backup, key: AWS_ACCESS_KEY_ID }
+      secretAccessKey:
+        { name: catering-calculator-r2-backup, key: AWS_SECRET_ACCESS_KEY }
+    wal:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: restore-drill
+  namespace: cnpg-restore-drill
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.4-system-trixie # same major version as the source
+  storage:
+    size: 2Gi
+  bootstrap:
+    recovery:
+      source: origin
+      # recoveryTarget:                      # point-in-time: a UTC time after the base backup ended
+      #   targetTime: "2026-11-29T14:17:53Z"
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: catering-calculator-r2
+          serverName: catering-calculator # the bucket folder = the source Cluster's name
+  # No spec.plugins: a drill must never archive WAL into the source's bucket.
+```
+
+Then compare the data with the source, for example row counts per table with
+`kubectl -n <ns> exec <pod> -c postgres -- psql -d catering -XAtc "select count(*) from ingredient"`.
+CNPG deletes the `*-full-recovery` pod soon after recovery finishes, so follow its log while it runs
+(`kubectl -n cnpg-restore-drill logs -f <pod> -c full-recovery`). The lines to look for are
+`starting point-in-time recovery to ...`, `recovery stopping before commit of transaction ...`
+(point-in-time only) and `archive recovery complete`. Clean up with
+`kubectl delete namespace cnpg-restore-drill`. Deleting the Cluster also deletes its PVC, so to rerun
+with a different target, delete the Cluster and apply again.
+
+**Drill record (2026-11-29, prd base backup `20261129T132313`):**
+
+- Full restore: done in about 30s, on new timeline 19 (source 18). Row counts matched prd exactly
+  (3 dishes, 16 dish ingredients, 21 ingredients, migration version 4).
+- Point-in-time: added an ingredient `pitr-drill` in prd at 14:18:10 UTC, then restored with
+  `targetTime: 14:17:53Z`. The log said `recovery stopping before commit of transaction 820, time
+2026-11-29 14:18:10`, and the restore had 21 ingredients and no `pitr-drill`, against 22 in prd.
 
 ## Bootstrap sequence summary
 
