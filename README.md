@@ -153,8 +153,14 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 
 ### Network configuration
 
-- Network gateway: Mikrotik Chateau 5G AX, Router OS 7.23.3
-- Network switch: Mikrotik CSS336-24G-RM, SwOS v2.18
+- Network gateway: Mikrotik Chateau 5G ax (S53UG+M-5HaxD2HaxD), RouterOS 7.25.2, `172.31.85.1`
+  (`ee.dyn.dyego.com.br`); also the CAPsMAN controller for the Wi-Fi
+- Wi-Fi access point: Mikrotik hAP ax² (C52iG-5HaxD2HaxD), RouterOS 7.25.2, `172.31.85.2`
+  (`ee2.dyn.dyego.com.br`); a CAPsMAN-managed CAP serving the same SSID
+- Network switch: Mikrotik CSS326-24G-2S+, SwOS v2.19, `172.31.85.3` (`switch-ee`)
+- Monitoring: all three are polled over SNMP by the `snmp-exporter` addon (#248). The routers use
+  SNMPv3 (user `snmp-exporter`, SHA256/AES, allow-listed to `172.31.86.0/24`); the switch uses
+  SNMPv2c. Credentials are in the 1Password item `homelab-snmp-exporter`
 - VLAN 86 CIDR: 172.31.86.0/24
   - Gateway: 172.31.86.1
 - VIP for API server: 172.31.86.10 (k8s.nodes.ee)
@@ -933,6 +939,7 @@ Adding an app is one `config.json` plus the 1Password items it references — th
 | `cloudnative-pg`                | `0`       | yes       | CloudNativePG Postgres operator (`cnpg-system` namespace) - webhook `caBundle` is self-managed by the operator at runtime, so it's excluded via `ignoreDifferences`              |
 | `omni-backup-check`             | `0`       | yes       | CronJob that fails (→ `KubeJobFailed`) when Omni's etcd backups stop landing in R2 — see [Etcd backups](#etcd-backups)                                                           |
 | `plugin-barman-cloud`           | `1`       | yes       | CNPG-I Barman Cloud backup plugin (`cnpg-system`) - after `cloudnative-pg` (needs its CRDs) and `cert-manager` (chart creates an `Issuer` + mTLS `Certificate`s)                 |
+| `snmp-exporter`                 | `0`       | yes       | snmp_exporter polling the MikroTik routers (SNMPv3) and switch (SNMPv2c) on VLAN 85, one ServiceMonitor per device (`monitoring`)                                                |
 | `kargo`                         | `1`       | yes       | Platform; the hosted apps (`website`, `helloworld`, `catering-calculator`) are provisioned via `charts/tenant` — see [Kargo](#kargo)                                             |
 
 ### Renovate

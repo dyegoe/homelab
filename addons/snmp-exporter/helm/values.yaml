@@ -1,0 +1,79 @@
+---
+# prometheus-snmp-exporter (snmp_exporter v0.31.0): polls the MikroTik gear on VLAN 85 (#248).
+# Prometheus calls /snmp?target=...&module=...&auth=... on this exporter, once per device, through
+# the ServiceMonitors generated from serviceMonitor.params below.
+
+# Resource names `snmp-exporter[-<target>]` instead of `snmp-exporter-prometheus-snmp-exporter...`.
+fullnameOverride: snmp-exporter
+
+# Leave `config:` unset: setting it replaces the image's built-in snmp.yml (which carries the
+# if_mib, system and mikrotik modules) instead of adding to it.
+#
+# Kubernetes `args` replace the image's default command, which is what normally passes
+# --config.file=/etc/snmp_exporter/snmp.yml. So the built-in file is listed again explicitly, then
+# the auths file rendered by externalsecret-snmp-exporter-auths.yaml. snmp_exporter merges them.
+extraArgs:
+  - --config.file=/etc/snmp_exporter/snmp.yml
+  - --config.file=/etc/snmp-exporter-auths/auths.yml
+
+extraSecretMounts:
+  - name: auths
+    mountPath: /etc/snmp-exporter-auths
+    secretName: snmp-exporter-auths
+    readOnly: true
+    defaultMode: 0440
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000 # lets the non-root user read the 0440 Secret mount
+  seccompProfile:
+    type: RuntimeDefault
+
+# Replaces the chart's default block, so its three settings are repeated here.
+containerSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+serviceMonitor:
+  enabled: true
+  # Prometheus selects ServiceMonitors in every namespace with any labels
+  # (serviceMonitorSelectorNilUsesHelmValues: false), so drop the chart's default
+  # `prometheus: kube-prometheus` selector label.
+  selector: {}
+  interval: 60s
+  # SNMPv3 with a full walk of MikroTik's enterprise tree can take a while; must stay below interval.
+  scrapeTimeout: 30s
+  # The chart's metricRelabelings rewrite `instance` on the scraped series only. The synthetic `up`
+  # series is created at scrape time and never sees them, so this sets `instance` to the device's
+  # address before the scrape too. The "device down" alert needs that.
+  relabelings:
+    - sourceLabels: [__param_target]
+      targetLabel: instance
+  params:
+    - name: chateau # Chateau 5G ax, gateway and CAPsMAN controller
+      target: 172.31.85.1
+      module: [if_mib, system, mikrotik]
+      auth: mikrotik_v3
+    - name: hap # hAP ax², CAPsMAN-managed AP
+      target: 172.31.85.2
+      module: [if_mib, system, mikrotik]
+      auth: mikrotik_v3
+    - name: switch # CSS326-24G-2S+, SwOS
+      target: 172.31.85.3
+      module: [if_mib, system]
+      auth: switch_v2
+  selfMonitor:
+    enabled: true
