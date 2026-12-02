@@ -7,7 +7,7 @@ crds:
 # standard upstream labels, so the chart's default Service+ServiceMonitor for them finds the
 # right pods. Both bind their metrics port to 127.0.0.1 by default (Talos), so the targets are only
 # reachable thanks to the KubeControllerManagerConfig/KubeSchedulerConfig `bind-address: 0.0.0.0`
-# extraArgs in talos/patches/platform.yaml.
+# extraArgs in talos/patches/control-plane-components.yaml.
 # etcd is a native Talos host service, not a Kubernetes pod, so there is nothing for the chart's
 # default `component: etcd` selector to match. The chart's alternative (`kubeEtcd.endpoints`, a
 # selector-less Service plus a v1 Endpoints object) doesn't work here: ArgoCD's default

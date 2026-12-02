@@ -36,9 +36,9 @@ systemExtensions:
 # idOverride keeps the ConfigPatch IDs created before the template existed, so syncing updates them
 # in place instead of delete + create.
 patches:
-  - idOverride: 100-k8s-nodes-ee-platform
+  - idOverride: 105-k8s-nodes-ee-platform-all
     annotations:
-      name: Platform (CNI, kube-proxy, scheduling, control-plane components)
+      name: Platform (no Flannel, no control-plane taint)
     file: patches/platform.yaml
   - idOverride: 110-k8s-nodes-ee-node
     annotations:
@@ -54,8 +54,13 @@ machines:
   - dba2c3ee-e7d5-11e5-8308-85301e0d40df # kihnu
   - 29416912-2046-11e7-9c43-bc00009a0000 # muhu
   - b3638000-f52f-11e7-8e6a-1cd2e2a62000 # ruhnu
-# Control-plane-only config: Talos rejects a VIP or any cluster.etcd config on a worker.
+# Control-plane-only config: Talos rejects a VIP, cluster.etcd and the control-plane component
+# documents (KubeAPIServerConfig, KubeProxyConfig, ...) on a worker.
 patches:
+  - idOverride: 100-k8s-nodes-ee-platform
+    annotations:
+      name: Control-plane components (kube-proxy off, metrics bind, SA issuer, API SANs)
+    file: patches/control-plane-components.yaml
   - idOverride: 115-k8s-nodes-ee-control-plane-network
     annotations:
       name: Control-plane network (DHCP, API VIP)
