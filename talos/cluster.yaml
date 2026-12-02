@@ -66,6 +66,8 @@ patches:
     file: patches/etcd-metrics.yaml
 ---
 kind: Workers
+machines:
+  - 8250ce6c-245c-11e6-bb61-86188f06802e # sorgu
 patches:
   - idOverride: 116-k8s-nodes-ee-worker-network
     annotations:
@@ -107,3 +109,35 @@ patches:
       kind: HostnameConfig
       auto: "off"
       hostname: ruhnu.nodes.ee
+---
+# sorgu: HP ProDesk 400 G2 worker. Talos goes on the NVMe; the SATA SSD is Longhorn's alone.
+kind: Machine
+name: 8250ce6c-245c-11e6-bb61-86188f06802e
+install:
+  disk: /dev/nvme0n1 # INTEL SSDPEKKF256G7L
+patches:
+  - idOverride: 200-hostname-8250ce6c-245c-11e6-bb61-86188f06802e
+    annotations:
+      name: Hostname sorgu
+    inline:
+      apiVersion: v1alpha1
+      kind: HostnameConfig
+      auto: "off"
+      hostname: sorgu.nodes.ee
+  # Overrides the cluster-wide `longhorn` volume (a directory on EPHEMERAL, see patches/node.yaml) with
+  # a partition taking the whole SATA SSD; same name, so still /var/mnt/longhorn and no Longhorn
+  # change. Selected by WWID: Talos reports no serial for this disk, and /dev/sd* names can move (a
+  # card reader is /dev/sdb).
+  - idOverride: 210-longhorn-disk-8250ce6c-245c-11e6-bb61-86188f06802e
+    annotations:
+      name: Longhorn on the SATA SSD (sorgu)
+    inline:
+      apiVersion: v1alpha1
+      kind: UserVolumeConfig
+      name: longhorn
+      volumeType: partition
+      provisioning:
+        diskSelector:
+          match: disk.wwid == "naa.5002538d41205f3c" # SAMSUNG MZ7LN256
+        minSize: 200GB
+        grow: true

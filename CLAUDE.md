@@ -17,7 +17,7 @@ from [Renovate](https://docs.renovatebot.com/) (see `renovate.json`).
 
 - **Omni manages Talos** (SaaS, cluster `k8s-nodes-ee`, imported 2026-10-20; see README.md's
   `Omni (cluster management)`). `talos/cluster.yaml` is an Omni **cluster template** and the
-  source of truth: Talos/Kubernetes versions, system extensions, the three machines, config patches
+  source of truth: Talos/Kubernetes versions, system extensions, the four machines, config patches
   and upgrade healthchecks. It references `talos/patches/` (raw Talos strategic-merge patches;
   multi-document files are fine, and `idOverride` keeps the ConfigPatch IDs stable),
   `talos/healthchecks/` (Jobs that gate each node of a Talos upgrade) and `talos/manifests/`
@@ -34,9 +34,12 @@ from [Renovate](https://docs.renovatebot.com/) (see `renovate.json`).
   (`machine.kubelet`, `cluster.apiServer`, ...): Omni's Kubernetes upgrades patch the typed docs, and
   Talos rejects a typed doc next to its legacy block (see #173). The kubelet is a typed
   `KubeletConfig` with no image pin, and Longhorn's `/var/mnt/longhorn` is a `directory`
-  `UserVolumeConfig` (the kubelet already sees `/var/mnt`, so no `extraMounts`).
-- The cluster is a 3-node, all-control-plane topology on VLAN 86 (`172.31.86.0/24`), fronted by a
-  Talos VIP at `172.31.86.10` for the Kubernetes API.
+  `UserVolumeConfig` (the kubelet already sees `/var/mnt`, so no `extraMounts`); sorgu overrides it
+  per machine with a `partition` on its SATA SSD.
+- The cluster is 3 control planes (kihnu, muhu, ruhnu) plus 1 worker (sorgu) on VLAN 86
+  (`172.31.86.0/24`), fronted by a Talos VIP at `172.31.86.10` for the Kubernetes API. Talos rejects
+  a VIP or `cluster.etcd` config on a worker, so those patches live in `ControlPlane.patches`, not in
+  the cluster-wide list.
 
 ## Common commands
 
@@ -54,7 +57,7 @@ omnictl get talosupgradestatus k8s-nodes-ee -o yaml       # upgrade progress / h
 
 **Changing a config**: edit `talos/cluster.yaml` or a file it references, `validate`, then `diff`
 and check it shows exactly the intended change before handing over `sync`. Control planes can't be
-locked, so a patch change rolls across all 3 nodes one at a time. Never put a change to
+locked, so a patch change rolls across all nodes one at a time. Never put a change to
 `talos/patches/no-kexec.yaml` in the same sync as a Talos upgrade (Omni applies the upgrade first).
 
 **Upgrading Talos or Kubernetes**: full runbook in README.md's `Cluster Upgrades` section. Summary:
@@ -74,7 +77,7 @@ README.md's `GitOps` section — that's the canonical reference. Summary for qui
   ArgoCD is a git change (bump the tag), never a manual `kubectl apply` again after bootstrap.
 - `argocd/addons.yaml` — the addon **App-of-Apps** (source: `argocd/addons/`, listing one `Application`
   per addon, e.g. `cilium.yaml`, `gateway-crds.yaml`). App-of-Apps, not ApplicationSet — this is a
-  single 3-node cluster with a small, deliberate addon list, not a dynamic multi-cluster/
+  single 4-node cluster with a small, deliberate addon list, not a dynamic multi-cluster/
   multi-tenant fleet.
 - Addon Helm values live in `addons/<name>/helm/values.yaml` — real, standalone YAML, one `helm/`
   subdirectory per app. This is **not** because inline `valuesObject` is undiffable — it's equally

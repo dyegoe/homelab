@@ -16,7 +16,7 @@ written down next to the thing they apply to.
 
 | Layer         | What                                                                                             | Notes                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| OS            | Talos Linux, SecureBoot, all three nodes control-plane                                           | Managed by [Omni](#omni-cluster-management) (SaaS, Hobby tier) from a cluster template, `talos/cluster.yaml` |
+| OS            | Talos Linux (SecureBoot images, enforced on sorgu only: #265), 3 control planes + 1 worker       | Managed by [Omni](#omni-cluster-management) (SaaS, Hobby tier) from a cluster template, `talos/cluster.yaml` |
 | Networking    | Cilium (kube-proxy replacement, native routing), Gateway API, BGP peering with a Mikrotik router | LoadBalancer IPs are advertised over BGP, not L2                                                             |
 | GitOps        | ArgoCD (self-managed), App-of-Apps for addons, ApplicationSet + `charts/tenant` for hosted apps  | [Renovate](https://docs.renovatebot.com/) opens the version-bump PRs                                         |
 | Delivery      | Kargo + Argo Rollouts                                                                            | Warehouse → `dev` (automatic) → `prd` (manual approval), provisioned per app from one `config.json`          |
@@ -150,6 +150,16 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
   - CPU: i5-6500T 4 CPUs @ 2.50GHz
   - RAM: 32 GB
   - NVMe SSD: 1 TB (`/dev/nvme0n1`) KINGSTON SNV2S1000G
+- `sorgu.nodes.ee`: HP ProDesk 400 G2 (worker, added 2026-12)
+  - CPU: i5-6500T 4 CPUs @ 2.50GHz
+  - RAM: 16 GB
+  - NVMe SSD: 256 GB (`/dev/nvme0n1`) INTEL SSDPEKKF256G7L: Talos install disk
+  - SATA SSD: 256 GB SAMSUNG MZ7LN256 (WWID `naa.5002538d41205f3c`): Longhorn only, a `partition`
+    user volume at `/var/mnt/longhorn` (per-machine patch in `talos/cluster.yaml`)
+
+The control planes keep Longhorn in a directory on the install disk's EPHEMERAL partition. A node with
+a second disk can give Longhorn the whole disk instead, by overriding the cluster-wide `longhorn`
+`UserVolumeConfig` in its `Machine` document as sorgu does.
 
 ### Network configuration
 
@@ -169,6 +179,7 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
   - 172.31.86.11 (kihnu.nodes.ee)
   - 172.31.86.12 (muhu.nodes.ee)
   - 172.31.86.13 (ruhnu.nodes.ee)
+  - 172.31.86.14 (sorgu.nodes.ee)
 - Cilium BGP peering with Mikrotik router — see [Advanced Networking](#advanced-networking)
 
 ### Talos Linux installation
@@ -185,24 +196,51 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 > Talos and Kubernetes CAs, so keep the age private key that decrypts it
 > (`$XDG_CONFIG_HOME/sops/age/keys.txt`) backed up.
 
-To add or replace a node now:
+To add or replace a node now (sorgu, 2026-12, is the worked example):
 
-1. In the Omni UI, **Download Installation Media**: the `talos.version` from `talos/cluster.yaml`,
-   `amd64`, SecureBoot ISO, with the `systemExtensions` from the same file (`siderolabs/iscsi-tools`,
-   `siderolabs/util-linux-tools`, both needed by Longhorn). The media carries the Omni join token,
-   so the machine registers itself. Write it to a USB stick:
+1. **Network**: give the node a static DHCP lease on VLAN 86 (`vlan86-homelab` on the Chateau,
+   commented with the FQDN) and an untagged VLAN 86 port: on the CSS326, VLAN 86 as the port's
+   default VLAN; on the Chateau's bridge (VLAN filtering on):
 
-   ```bash
-   sudo dd if=metal-amd64-omni-secureboot.iso of=/dev/sdX bs=4M status=progress && sync
+   ```text
+   /interface bridge port set [find interface=etherN] pvid=86 frame-types=admit-only-untagged-and-priority-tagged
    ```
 
-2. Boot the node from it. It appears under **Machines** in maintenance mode; copy its machine ID.
-3. In `talos/cluster.yaml`, add the ID to `ControlPlane.machines` (removing the machine it replaces,
-   to keep an odd etcd member count) and add a `Machine` document with `install.disk: /dev/nvme0n1`
-   and a hostname patch like the others. Open a PR, then `diff` and `sync` as described in
-   [Omni](#omni-cluster-management). See Omni's
+2. **Media**: in the Omni UI, **Download Installation Media**: the `talos.version` from
+   `talos/cluster.yaml`, `amd64`, SecureBoot ISO, with the `systemExtensions` from the same file
+   (`siderolabs/iscsi-tools`, `siderolabs/util-linux-tools`, both needed by Longhorn). The image
+   carries the Omni join token (treat it as a secret, delete it after). Write it to a USB stick (check
+   the device with `lsblk -d -o NAME,SIZE,MODEL,TRAN` first):
+
+   ```bash
+   sudo dd if=<omni-image>.iso of=/dev/sdX bs=4M status=progress conv=fsync oflag=direct && sync
+   ```
+
+3. **Secure Boot enrollment** (bare metal doesn't enroll the keys automatically: Talos's default
+   `secure-boot-enroll` mode only does it in VMs,
+   [docs](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot#secureboot-with-sidero-labs-images)).
+   Without this the firmware either refuses the ISO ("Selected boot image did not authenticate", HP
+   factory keys) or boots it unverified (`secureboot: false`, as on the original three nodes: #265).
+   On the HP BIOS (F10 → Advanced → Secure Boot Configuration): _Legacy Support Disable and Secure
+   Boot Enable_, tick **Clear Secure Boot Keys**, save, and confirm the 4-digit code on the next boot.
+   The firmware is now in setup mode. Boot the USB stick (F9), hold Esc for the systemd-boot menu,
+   choose **`Enroll Secure Boot keys: auto`**; it enrolls and reboots. Boot the stick again. Set
+   _After Power Loss_ to _Power On_ while in the BIOS. Afterwards the machine only boots
+   Sidero-signed images.
+4. The node appears under **Machines** in maintenance mode. Copy its ID (`…` → **Copy Machine ID**)
+   and check `omnictl get machinestatus <id> -o yaml`: `securitystate.secureboot: true`, and the
+   disks under `hardware.blockdevices`. The maintenance API isn't reachable on the LAN once the node
+   is connected to Omni, so read the disks there, not with `talosctl --insecure`. Prefer a disk's
+   `wwid` (or `serial`, when Talos reports one) over `/dev/sd*` in selectors.
+5. In `talos/cluster.yaml`, add the ID to `Workers.machines` for a worker, or to
+   `ControlPlane.machines` when replacing a control plane (keep an odd etcd member count: 3 → 4 adds
+   no fault tolerance). Add a `Machine` document with `install.disk` (check it against
+   `hardware.blockdevices`) and a hostname patch like the others. Control-plane-only config (the VIP,
+   `cluster.etcd`) lives in `ControlPlane.patches`, because Talos rejects it on a worker. Open a PR,
+   then `diff` and `sync` as described in [Omni](#omni-cluster-management). See Omni's
    [scale up or down](https://docs.siderolabs.com/omni/cluster-management/scale-your-cluster/scale-a-cluster-up-or-down)
    docs.
+6. Add the node to [Hardware Specifications](#hardware-specifications) and the static leases above.
 
 History: the configs were first generated with [`talhelper`](https://github.com/budimanjojo/talhelper),
 which was archived upstream on 2026-08-26 and vendored a pre-release Talos machinery that generated a
@@ -259,8 +297,9 @@ in, so use `omnictl` / the Omni UI (not direct `talosctl apply-config`).
 
 - **Cluster template**: `talos/cluster.yaml` is the source of truth for the cluster
   ([reference](https://docs.siderolabs.com/omni/reference/cluster-templates)): the Talos and
-  Kubernetes versions, the system extensions, the three machines, the config patches
-  (`talos/patches/`, plus the per-machine hostnames inline), and the Longhorn upgrade healthcheck
+  Kubernetes versions, the system extensions, the machines, the config patches
+  (`talos/patches/`: cluster-wide, plus control-plane-only and worker-only ones in the `ControlPlane`
+  and `Workers` documents; per-machine hostnames inline), and the Longhorn upgrade healthcheck
   (`talos/healthchecks/`, with its RBAC in `talos/manifests/`). Change it in git, open a PR, then:
 
   ```bash
@@ -274,7 +313,7 @@ in, so use `omnictl` / the Omni UI (not direct `talosctl apply-config`).
   template, not in the UI: a later sync overwrites UI edits. Before syncing after a while, `diff`
   shows any such drift (`omnictl cluster template export -c k8s-nodes-ee` prints the live state as
   a template). File paths in the template resolve against `talos/`, so the commands work from the
-  repo root. Control planes can't be locked in Omni, so a patch change rolls across all 3 nodes one
+  repo root. Control planes can't be locked in Omni, so a patch change rolls across all nodes one
   at a time; watch `kubectl get nodes -w` and Cilium/etcd while it runs.
 
   The template was adopted on 2026-10-27 from `omnictl cluster template export`, with `idOverride`

@@ -9,8 +9,8 @@ apiVersion: v1alpha1
 kind: KubeProxyConfig
 enabled: false # Cilium replaces kube-proxy
 ---
-# All 3 nodes are control-plane with no workers: the default NoSchedule taint would make the
-# cluster unschedulable.
+# Workloads run on the control planes too (3 of the 4 nodes): drop the default control-plane
+# NoSchedule taint. Workers don't get it anyway.
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 taints:
