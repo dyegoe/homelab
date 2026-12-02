@@ -1,6 +1,12 @@
 # Worker Talos config patch: DHCP on the physical NIC, no VIP (control planes only, see
 # control-plane-network.yaml). Referenced from talos/cluster.yaml (ConfigPatch
 # 116-k8s-nodes-ee-worker-network, on the Workers machine set).
+#
+# Omni gotcha (observed on backend v1.13.3, 2026-12-02): moving a patch out of a machine's scope (here
+# 100 → ControlPlane machine set) doesn't make Omni rebuild that machine's ClusterMachineConfigPatches;
+# sorgu kept the old cluster-wide 100 and failed with "document kinds are only allowed on control plane
+# machines". Changing a patch that still selects the machine (this comment) triggers the rebuild. Check
+# with `omnictl get clustermachineconfigpatches <machine-id> -o yaml`.
 machine:
   network:
     interfaces:
