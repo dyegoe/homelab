@@ -1,0 +1,33 @@
+# Control-plane Talos config patch: Kubernetes control-plane components. Referenced from
+# talos/cluster.yaml (ConfigPatch 100-k8s-nodes-ee-platform, on the ControlPlane machine set; the ID
+# predates the split). Talos rejects all of these kinds on a worker ("the following document kinds
+# are only allowed on control plane machines": every type implementing ControlplaneOnlyConfig in
+# pkg/machinery/config). Cluster-wide bits live in platform.yaml.
+---
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false # Cilium replaces kube-proxy
+---
+# Prometheus scrapes these (kube-prometheus-stack kubeControllerManager/kubeScheduler).
+apiVersion: v1alpha1
+kind: KubeControllerManagerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+# Keep the VIP as the token issuer so existing service-account tokens stay valid.
+apiVersion: v1alpha1
+kind: KubeServiceAccountConfig
+issuer:
+  issuerURL: https://172.31.86.10:6443
+---
+# Omni points the cluster endpoint at its own address; keep the VIP in the apiserver cert,
+# because Cilium and the workstation kubeconfig reach the API through it.
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+certExtraSANs:
+  - 172.31.86.10

@@ -38,8 +38,9 @@ from [Renovate](https://docs.renovatebot.com/) (see `renovate.json`).
   per machine with a `partition` on its SATA SSD.
 - The cluster is 3 control planes (kihnu, muhu, ruhnu) plus 1 worker (sorgu) on VLAN 86
   (`172.31.86.0/24`), fronted by a Talos VIP at `172.31.86.10` for the Kubernetes API. Talos rejects
-  a VIP or `cluster.etcd` config on a worker, so those patches live in `ControlPlane.patches`, not in
-  the cluster-wide list.
+  a VIP, `cluster.etcd` and the control-plane component documents (`KubeAPIServerConfig`,
+  `KubeProxyConfig`, `KubeServiceAccountConfig`, ...: every `ControlplaneOnlyConfig` type) on a
+  worker, so those patches live in `ControlPlane.patches`, not in the cluster-wide list.
 
 ## Common commands
 

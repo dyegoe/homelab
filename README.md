@@ -236,7 +236,8 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
    `ControlPlane.machines` when replacing a control plane (keep an odd etcd member count: 3 → 4 adds
    no fault tolerance). Add a `Machine` document with `install.disk` (check it against
    `hardware.blockdevices`) and a hostname patch like the others. Control-plane-only config (the VIP,
-   `cluster.etcd`) lives in `ControlPlane.patches`, because Talos rejects it on a worker. Open a PR,
+   `cluster.etcd`, `KubeAPIServerConfig` and the other control-plane component documents) lives in
+   `ControlPlane.patches`, because Talos rejects it on a worker. Open a PR,
    then `diff` and `sync` as described in [Omni](#omni-cluster-management). See Omni's
    [scale up or down](https://docs.siderolabs.com/omni/cluster-management/scale-your-cluster/scale-a-cluster-up-or-down)
    docs.
@@ -251,7 +252,7 @@ template).
 ### Network CNI
 
 Talos comes up with no CNI here — `talos/patches/platform.yaml` removes the default Flannel and
-disables kube-proxy, since Cilium replaces both — so nodes
+`talos/patches/control-plane-components.yaml` disables kube-proxy, since Cilium replaces both — so nodes
 stay `NotReady` until Cilium is installed. ArgoCD can't do that first install: its own pods need a
 working pod network. Cilium is therefore the one addon that gets an imperative first install, which
 ArgoCD then adopts once it is running (see
@@ -328,7 +329,7 @@ in, so use `omnictl` / the Omni UI (not direct `talosctl apply-config`).
   (2026-10-26).
 - **Break-glass (Omni or internet down)**: a `cluster-admin` ServiceAccount token kubeconfig that
   talks straight to the VIP (kept in the API server certificate via `certExtraSANs` in
-  `talos/patches/platform.yaml`). Generating it needs a working context, so it has to exist
+  `talos/patches/control-plane-components.yaml`). Generating it needs a working context, so it has to exist
   **before** an outage: it is merged into the workstation's `~/.kube/config` as context
   `k8s-nodes-ee-break-glass` (usable fully offline), with a second copy in 1Password. Create/refresh
   it with `kubectl apply -k break-glass/` and `break-glass/kubeconfig.sh`; revoke it by deleting the
