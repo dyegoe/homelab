@@ -1,14 +1,9 @@
-# Cluster-wide Talos config patch: kubelet, VIP, DNS search domains and log shipping. Referenced from
-# talos/cluster.yaml (ConfigPatch 110-k8s-nodes-ee-node).
+# Cluster-wide Talos config patch: kubelet, DNS search domains and log shipping. Referenced from
+# talos/cluster.yaml (ConfigPatch 110-k8s-nodes-ee-node). The network interface (DHCP, plus the VIP on
+# control planes) is set per role in control-plane-network.yaml / worker-network.yaml, because Talos
+# rejects a VIP on a worker.
 ---
 machine:
-  network:
-    interfaces:
-      - deviceSelector:
-          physical: true
-        dhcp: true
-        vip:
-          ip: 172.31.86.10
   logging:
     destinations:
       # Alloy's alloy-talos-logs LoadBalancer Service

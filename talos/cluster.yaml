@@ -42,12 +42,8 @@ patches:
     file: patches/platform.yaml
   - idOverride: 110-k8s-nodes-ee-node
     annotations:
-      name: Node (kubelet, VIP, DNS, logging)
+      name: Node (kubelet, DNS, logging)
     file: patches/node.yaml
-  - idOverride: 120-k8s-nodes-ee-etcd-metrics
-    annotations:
-      name: etcd metrics listener
-    file: patches/etcd-metrics.yaml
   - idOverride: 130-k8s-nodes-ee-no-kexec
     annotations:
       name: Disable kexec reboots
@@ -58,8 +54,23 @@ machines:
   - dba2c3ee-e7d5-11e5-8308-85301e0d40df # kihnu
   - 29416912-2046-11e7-9c43-bc00009a0000 # muhu
   - b3638000-f52f-11e7-8e6a-1cd2e2a62000 # ruhnu
+# Control-plane-only config: Talos rejects a VIP or any cluster.etcd config on a worker.
+patches:
+  - idOverride: 115-k8s-nodes-ee-control-plane-network
+    annotations:
+      name: Control-plane network (DHCP, API VIP)
+    file: patches/control-plane-network.yaml
+  - idOverride: 120-k8s-nodes-ee-etcd-metrics
+    annotations:
+      name: etcd metrics listener
+    file: patches/etcd-metrics.yaml
 ---
 kind: Workers
+patches:
+  - idOverride: 116-k8s-nodes-ee-worker-network
+    annotations:
+      name: Worker network (DHCP, no VIP)
+    file: patches/worker-network.yaml
 ---
 kind: Machine
 name: dba2c3ee-e7d5-11e5-8308-85301e0d40df

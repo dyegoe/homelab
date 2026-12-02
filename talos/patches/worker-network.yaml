@@ -1,0 +1,9 @@
+# Worker Talos config patch: DHCP on the physical NIC, no VIP (control planes only, see
+# control-plane-network.yaml). Referenced from talos/cluster.yaml (ConfigPatch
+# 116-k8s-nodes-ee-worker-network, on the Workers machine set).
+machine:
+  network:
+    interfaces:
+      - deviceSelector:
+          physical: true
+        dhcp: true

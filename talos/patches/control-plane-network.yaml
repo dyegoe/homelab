@@ -1,0 +1,13 @@
+# Control-plane Talos config patch: DHCP on the physical NIC plus the Kubernetes API VIP. Referenced
+# from talos/cluster.yaml (ConfigPatch 115-k8s-nodes-ee-control-plane-network, on the ControlPlane
+# machine set). The VIP is control-plane only: the control planes elect its owner through etcd, and
+# Talos rejects a VIP on a worker ("virtual (shared) IP is not allowed on non-controlplane nodes").
+# Keep the interface itself identical to worker-network.yaml.
+machine:
+  network:
+    interfaces:
+      - deviceSelector:
+          physical: true
+        dhcp: true
+        vip:
+          ip: 172.31.86.10
