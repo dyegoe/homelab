@@ -50,8 +50,9 @@ patches:
     file: patches/no-kexec.yaml
 ---
 kind: ControlPlane
+# kihnu (dba2c3ee-…) died after Secure Boot key enrolment on 2026-12-06 (#265): removed until its
+# replacement board joins with a new machine UUID.
 machines:
-  - dba2c3ee-e7d5-11e5-8308-85301e0d40df # kihnu
   - 29416912-2046-11e7-9c43-bc00009a0000 # muhu
   - b3638000-f52f-11e7-8e6a-1cd2e2a62000 # ruhnu
 # Control-plane-only config: Talos rejects a VIP, cluster.etcd and the control-plane component
@@ -78,18 +79,6 @@ patches:
     annotations:
       name: Worker network (DHCP, no VIP)
     file: patches/worker-network.yaml
----
-kind: Machine
-name: dba2c3ee-e7d5-11e5-8308-85301e0d40df
-patches:
-  - idOverride: 200-hostname-dba2c3ee-e7d5-11e5-8308-85301e0d40df
-    annotations:
-      name: Hostname kihnu
-    inline:
-      apiVersion: v1alpha1
-      kind: HostnameConfig
-      auto: "off"
-      hostname: kihnu.nodes.ee
 ---
 kind: Machine
 name: 29416912-2046-11e7-9c43-bc00009a0000
