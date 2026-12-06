@@ -138,7 +138,9 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 
 ### Hardware Specifications
 
-- `kihnu.nodes.ee`: HP EliteDesk 800 G2
+- `kihnu.nodes.ee`: HP EliteDesk 800 G2. **Out of the cluster since 2026-12-06**: the board stopped
+  POSTing after Secure Boot key enrolment (#265). A replacement 800 G2 DM 65W takes over its RAM and
+  NVMe and joins as a new Omni machine; until then etcd runs on 2 members (muhu, ruhnu).
   - CPU: i5-6500 4 CPUs @ 3.20GHz
   - RAM: 32 GB
   - NVMe SSD: 1 TB (`/dev/nvme0n1`) SAMSUNG MZVLB1T0HALR-000H2
