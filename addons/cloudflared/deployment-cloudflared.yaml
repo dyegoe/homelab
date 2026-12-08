@@ -16,6 +16,16 @@ spec:
       labels:
         pod: cloudflared
     spec:
+      # One replica per node, so losing a node never takes the tunnel down. DoNotSchedule is a hard
+      # rule: with 4 nodes there is always room, and the rolling update's surge pod goes to a third
+      # node.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              pod: cloudflared
       securityContext:
         sysctls:
           # Allows ICMP traffic (ping, traceroute) to resources behind cloudflared.
