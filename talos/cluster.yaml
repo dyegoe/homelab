@@ -50,9 +50,8 @@ patches:
     file: patches/no-kexec.yaml
 ---
 kind: ControlPlane
-# kihnu (dba2c3ee-…) died after Secure Boot key enrolment on 2026-12-06 (#265): removed until its
-# replacement board joins with a new machine UUID.
 machines:
+  - b827a4bf-8c62-6932-a1ed-0f1a40f28f88 # kihnu (HP EliteDesk 800 G3 DM, replaced the dead G2: #265)
   - 29416912-2046-11e7-9c43-bc00009a0000 # muhu
   - b3638000-f52f-11e7-8e6a-1cd2e2a62000 # ruhnu
 # Control-plane-only config: Talos rejects a VIP, cluster.etcd and the control-plane component
@@ -79,6 +78,21 @@ patches:
     annotations:
       name: Worker network (DHCP, no VIP)
     file: patches/worker-network.yaml
+---
+# kihnu: HP EliteDesk 800 G3 DM 35W, the old kihnu's NVMe (wiped before joining).
+kind: Machine
+name: b827a4bf-8c62-6932-a1ed-0f1a40f28f88
+install:
+  disk: /dev/nvme0n1 # SAMSUNG MZVLB1T0HALR-000H2, serial S497NF0M502294
+patches:
+  - idOverride: 200-hostname-b827a4bf-8c62-6932-a1ed-0f1a40f28f88
+    annotations:
+      name: Hostname kihnu
+    inline:
+      apiVersion: v1alpha1
+      kind: HostnameConfig
+      auto: "off"
+      hostname: kihnu.nodes.ee
 ---
 kind: Machine
 name: 29416912-2046-11e7-9c43-bc00009a0000
