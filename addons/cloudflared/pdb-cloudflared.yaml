@@ -1,0 +1,12 @@
+---
+# A drain (or Omni's node upgrade) evicts one cloudflared replica at a time, so one tunnel
+# connection always stays up.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloudflared
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      pod: cloudflared
