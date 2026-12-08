@@ -8,6 +8,7 @@ resources:
   - ciliumloadbalancerippool-cilium-lb-pool.yaml
   - httproute-hubble-redirect.yaml
   - httproute-hubble.yaml
+  - prometheusrule-cilium-gateway.yaml
 
 # Grafana's sidecar (searchNamespace: ALL) auto-discovers any ConfigMap labeled grafana_dashboard:
 # "1" in any namespace, so these can live alongside the addon they document instead of centralized

@@ -1,0 +1,43 @@
+---
+# Picked up by kube-prometheus-stack's Prometheus from any namespace (ruleSelectorNilUsesHelmValues:
+# false). Tracking issue: #278.
+#
+# cilium-operator copies each Gateway's TLS secret into cilium-secrets, and Envoy loads it from that
+# copy. If the operator starts while the API server is coming up and gets an error from the CRD
+# check (a 403 during RBAC sync, a 500, EOF), Cilium v1.20.5 turns Gateway API off for the life of
+# the process (cilium/cilium#48083, fixed by #49559, not backported yet). The leader then stops
+# syncing, the copy goes away, and every Envoy started afterwards resets the TLS handshake. The
+# Gateway still reports Programmed=True. On 2026-11-27 this went unnoticed for 11 days.
+#
+# kube-state-metrics exports one kube_secret_info series per secret, so an empty cilium-secrets
+# counts as 0. The `and on() up` guard stops this firing when kube-state-metrics itself is down;
+# other alerts cover that.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cilium-gateway
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: cilium
+    app.kubernetes.io/managed-by: argocd
+spec:
+  groups:
+    - name: cilium-gateway
+      rules:
+        - alert: CiliumGatewayTLSSecretNotSynced
+          # The operator syncs within seconds of starting; 10m covers an operator restart or a
+          # leader handover with margin.
+          expr: |
+            (count(kube_secret_info{namespace="cilium-secrets", secret=~"cilium-sync-secret-.+"}) or vector(0)) == 0
+            and on() max(up{job="kube-state-metrics"}) == 1
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: No Gateway TLS secret is synced into cilium-secrets
+            description: >-
+              cilium-secrets holds no synced TLS secret, so any Envoy that started since the copy went
+              away resets HTTPS on the gateway (172.31.100.1). Check that the cilium-operator holding
+              the kube-system/cilium-operator-resource-lock lease logged `Setting up Secret
+              synchronization` with `*v1.Gateway` in its registrations. If it didn't, delete that pod.
+            runbook_url: https://github.com/dyegoe/homelab/issues/278
