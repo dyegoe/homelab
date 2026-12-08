@@ -16,7 +16,7 @@ written down next to the thing they apply to.
 
 | Layer         | What                                                                                             | Notes                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| OS            | Talos Linux (SecureBoot images, enforced on sorgu only: #265), 3 control planes + 1 worker       | Managed by [Omni](#omni-cluster-management) (SaaS, Hobby tier) from a cluster template, `talos/cluster.yaml` |
+| OS            | Talos Linux (SecureBoot images, enforced on all but muhu: #265), 3 control planes + 1 worker     | Managed by [Omni](#omni-cluster-management) (SaaS, Hobby tier) from a cluster template, `talos/cluster.yaml` |
 | Networking    | Cilium (kube-proxy replacement, native routing), Gateway API, BGP peering with a Mikrotik router | LoadBalancer IPs are advertised over BGP, not L2                                                             |
 | GitOps        | ArgoCD (self-managed), App-of-Apps for addons, ApplicationSet + `charts/tenant` for hosted apps  | [Renovate](https://docs.renovatebot.com/) opens the version-bump PRs                                         |
 | Delivery      | Kargo + Argo Rollouts                                                                            | Warehouse → `dev` (automatic) → `prd` (manual approval), provisioned per app from one `config.json`          |
@@ -138,10 +138,10 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 
 ### Hardware Specifications
 
-- `kihnu.nodes.ee`: HP EliteDesk 800 G2. **Out of the cluster since 2026-12-06**: the board stopped
-  POSTing after Secure Boot key enrolment (#265). A replacement 800 G2 DM 65W takes over its RAM and
-  NVMe and joins as a new Omni machine; until then etcd runs on 2 members (muhu, ruhnu).
-  - CPU: i5-6500 4 CPUs @ 3.20GHz
+- `kihnu.nodes.ee`: HP EliteDesk 800 G3 DM 35W (since 2026-12-08). The original 800 G2 board stopped
+  POSTing after Secure Boot key enrolment on 2026-12-06 (#265); this board took over its RAM and
+  NVMe and joined as a new Omni machine.
+  - CPU: i5-7500T 4 CPUs @ 2.70GHz
   - RAM: 32 GB
   - NVMe SSD: 1 TB (`/dev/nvme0n1`) SAMSUNG MZVLB1T0HALR-000H2
 - `muhu.nodes.ee`: HP EliteDesk 800 G2
@@ -229,6 +229,24 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
    choose **`Enroll Secure Boot keys: auto`**; it enrolls and reboots. Boot the stick again. Set
    _After Power Loss_ to _Power On_ while in the BIOS. Afterwards the machine only boots
    Sidero-signed images.
+   - **Enroll from a stick that also adds Microsoft's keys.** Omni's ISO enrolls Sidero's keys only,
+     and the original kihnu (800 G2) never POSTed again after that (#265); the 800 G3 enrolled fine
+     with Microsoft's keys added. Omni's media presets can't set it, so use a separate,
+     enrollment-only Image Factory ISO with no join token (the Talos version on it doesn't matter),
+     then boot the Omni ISO to join:
+
+     ```bash
+     # schematic: customization.secureboot.includeWellKnownCertificates: true
+     curl -LO https://factory.talos.dev/image/fa8e05f142a851d3ee568eb0a8e5841eaf6b0ebc8df9a63df16ac5ed2c04f3e6/v1.14.7/metal-amd64-secureboot.iso
+     ```
+
+   - **A disk that held Talos must be wiped before the node first boots.** Booting it runs the old
+     install, which rejoins the cluster with its old config, outside Omni (the reused kihnu disk
+     came back as a Ready node with Longhorn scheduling on it). Boot the Omni ISO and pick
+     `Talos (<version>) (Reset system disk)`, then boot the stick's plain entry: the disk no longer
+     boots on its own until Omni installs Talos. If the machine first connected to Omni before the
+     wipe, remove its stale entry in Omni's Machines page and boot again: otherwise it reconnects
+     under a random ID instead of its SMBIOS UUID (observed, not documented).
 4. The node appears under **Machines** in maintenance mode. Copy its ID (`…` → **Copy Machine ID**)
    and check `omnictl get machinestatus <id> -o yaml`: `securitystate.secureboot: true`, and the
    disks under `hardware.blockdevices`. The maintenance API isn't reachable on the LAN once the node
