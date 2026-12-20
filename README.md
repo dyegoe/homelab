@@ -46,7 +46,7 @@ If you are here to see how things are done rather than to operate the cluster, s
 - [Observability](#observability) — the CRD split that avoids a sync-order deadlock, and which
   upstream dashboards were rebuilt rather than ported, and why.
 - [Known log noise](#known-log-noise-resolved-in-kubernetes-v137) (closed) and the
-  [ESO known issue](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v041)
+  [ESO known issue](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v050)
   (open) — known issues written up with root cause and an explicit recheck trigger, each tracked by
   a GitHub issue (see [Tracking work](#tracking-work)).
 
@@ -68,7 +68,7 @@ Deferred changes, known issues and accepted gaps are tracked as
 [GitHub issues](https://github.com/dyegoe/homelab/issues), not in files in this repo. Issues labelled
 [`known-issue`](https://github.com/dyegoe/homelab/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-issue) have a workaround in place and an
 explicit **recheck trigger** (e.g. "the next Talos upgrade", "an ESO release bumps the 1Password SDK
-past v0.4.1"). When the trigger fires, recheck and update or close the issue. Decided-against items
+past v0.5.0"). When the trigger fires, recheck and update or close the issue. Decided-against items
 are closed as _not planned_, so the reasoning stays searchable. The longer write-ups in this README
 (root cause, evidence, runbook) stay here and link to their tracking issue.
 
@@ -113,7 +113,7 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
     - [Known gotcha: URLs, Notes, and Sections aren't extracted](#known-gotcha-urls-notes-and-sections-arent-extracted)
     - [Creating a docker-registry (imagePullSecret) item](#creating-a-docker-registry-imagepullsecret-item)
     - [Migrating a bootstrap secret to External Secrets Operator](#migrating-a-bootstrap-secret-to-external-secrets-operator)
-    - [Known issue: SDK WASM instance wedges after a network error (recheck when onepassword-sdk-go moves past v0.4.1)](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v041)
+    - [Known issue: SDK WASM instance wedges after a network error (recheck when onepassword-sdk-go moves past v0.5.0)](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v050)
   - [Observability](#observability)
     - [Architecture](#architecture-1)
     - [Accessing Grafana](#accessing-grafana)
@@ -500,7 +500,7 @@ Then check:
 4. ArgoCD apps Synced/Healthy.
 5. Every ExternalSecret `SecretSynced`. An outage is exactly what can wedge the 1Password SDK; if
    they stay NotReady, see
-   [Known issue: SDK WASM instance wedges after a network error](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v041).
+   [Known issue: SDK WASM instance wedges after a network error](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v050).
 
 **Clean up afterwards**:
 
@@ -1545,7 +1545,7 @@ anything. Once ESO is up, it can take over managing that Secret:
 From this point on, rotating the PAT is just updating the `password` field on the 1Password item — see
 [Rotating the ArgoCD repo credential](#rotating-the-argocd-repo-credential).
 
-### Known issue: SDK WASM instance wedges after a network error (recheck when onepassword-sdk-go moves past v0.4.1)
+### Known issue: SDK WASM instance wedges after a network error (recheck when onepassword-sdk-go moves past v0.5.0)
 
 **Status: open, mitigated by alerting.** Tracked in [#95](https://github.com/dyegoe/homelab/issues/95). On 2026-09-08 every `ExternalSecret` in the cluster went
 `Ready=False` at once and stayed that way for ~30 hours, with every ArgoCD `Application` that owns
@@ -1601,10 +1601,13 @@ root cause: a recovered host-function panic leaves the WASM instance unusable) a
 (the provider never drops a cached client after an unrecoverable WASM error). Either fix alone would
 have bounded this to one failed reconcile.
 
-**Recheck when**: an ESO release bumps `github.com/1password/onepassword-sdk-go` past `v0.4.1` in
+**Recheck when**: an ESO release bumps `github.com/1password/onepassword-sdk-go` past `v0.5.0` in
 `providers/v1/onepasswordsdk/go.mod` (Renovate's ESO PR is the trigger — check that file at the new
-tag), or the provider's client-caching behaviour changes. Until then, `ExternalSecretsMostlyNotReady`
-plus the restart above is the runbook.
+tag), or the provider's client-caching behaviour changes. Rechecked on ESO `v3.0.0` (`v0.5.0`,
+[#309](https://github.com/dyegoe/homelab/pull/309)): both upstream issues remain open (`v0.5.0` only
+deduplicated concurrent WASM core initialisation, not the host-function panic, and ESO's client
+cache is unchanged). Until then, `ExternalSecretsMostlyNotReady` plus the restart above is the
+runbook.
 
 ## Observability
 
@@ -1703,7 +1706,7 @@ To verify the pipeline end-to-end without waiting for a real alert, temporarily 
 `release:` label because `ruleSelectorNilUsesHelmValues: false` is set — the same reason every
 addon's unlabeled `ServiceMonitor` works. The first one is
 `addons/external-secrets/prometheusrule-external-secrets.yaml` (see
-[Known issue: SDK WASM instance wedges after a network error](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v041)
+[Known issue: SDK WASM instance wedges after a network error](#known-issue-sdk-wasm-instance-wedges-after-a-network-error-recheck-when-onepassword-sdk-go-moves-past-v050)
 for what it guards against). The Alertmanager route above doesn't match on `severity`: everything
 not explicitly sent to `null` reaches Telegram, so `severity` is informational.
 

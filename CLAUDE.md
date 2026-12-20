@@ -136,7 +136,7 @@ runs a command (checking pod/node status, logs, etc.) is always fine and encoura
 - **Deferred work, known issues and accepted gaps live in GitHub issues**
   (`gh issue list -R dyegoe/homelab`), not in repo files: there is no `ROADMAP.md`/`TODO.md`, so
   don't create one. Issues labelled `known-issue` carry an explicit recheck trigger (e.g. "the next
-  Talos upgrade", "a Longhorn chart bump", "ESO bumps onepassword-sdk-go past v0.4.1"). Before
+  Talos upgrade", "a Longhorn chart bump", "ESO bumps onepassword-sdk-go past v0.5.0"). Before
   starting related work (an upgrade, a Renovate PR for an addon), check the open issues for that
   area (labels `talos`, `longhorn`, `observability`, `external-secrets`, `kargo`) and proactively
   suggest rechecking an item whose trigger has fired, rather than waiting to be asked. When an
