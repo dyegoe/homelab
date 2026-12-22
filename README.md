@@ -339,9 +339,10 @@ in, so use `omnictl` / the Omni UI (not direct `talosctl apply-config`).
 
   The template was adopted on 2026-10-27 from `omnictl cluster template export`, with `idOverride`
   keeping the existing ConfigPatch IDs, so the first sync only changed comments and added the
-  extensions list, the healthcheck and its RBAC. The extensions list is the one the nodes were
-  installed with, so the schematic ID (`613e1592…`) didn't change; adding or removing an extension
-  changes it and triggers a rolling upgrade.
+  extensions list, the healthcheck and its RBAC. All four nodes run schematic `bf286844…` (checked
+  2026-12-22 with `talosctl get extensions`); adding or removing an extension changes the ID and
+  triggers a rolling upgrade. Never publish the full ID: anyone who has it can download the schematic
+  from Image Factory without logging in, and it embeds the Omni join token.
 
 - **Access**: day to day through Omni: `omnictl kubeconfig -c k8s-nodes-ee` (context
   `nodes-k8s-nodes-ee`, OIDC via Omni's proxy) and `omnictl talosconfig -c k8s-nodes-ee`. Both need

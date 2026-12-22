@@ -28,8 +28,8 @@ features:
   # through Omni. ~80 MB each; the bucket's lifecycle rule expires them after 30 days.
   backupConfiguration:
     interval: 24h
-# Longhorn needs both. Same list as the image the nodes were installed from, so the schematic ID
-# (613e1592…) is unchanged; adding/removing one triggers a rolling upgrade.
+# Longhorn needs both. The nodes run schematic bf286844… (never publish the full ID: the schematic
+# embeds the Omni join token); adding/removing an extension changes it and triggers a rolling upgrade.
 systemExtensions:
   - siderolabs/iscsi-tools
   - siderolabs/util-linux-tools
