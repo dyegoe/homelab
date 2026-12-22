@@ -63,11 +63,12 @@
   ],
   "packageRules": [
     {
-      "description": "Kubernetes version bumps land as one kubernetes (Omni) PR, applied with omnictl cluster template sync",
+      "description": "Kubernetes version bumps land as kubernetes (Omni) PRs, applied with omnictl cluster template sync. Patches get their own PR, so a minor waiting for Talos support doesn't hide them (#315)",
       "matchDepNames": [
         "ghcr.io/siderolabs/kubelet"
       ],
-      "groupName": "kubernetes (Omni)"
+      "groupName": "kubernetes (Omni)",
+      "separateMinorPatch": true
     }
   ]
 }

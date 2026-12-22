@@ -1022,7 +1022,10 @@ in-repo workflow needed) and configured via `renovate.json` at the repo root. It
   releases; `kubernetes.version` tracks Sidero's `ghcr.io/siderolabs/kubelet` tags and lands as a
   `kubernetes (Omni)` PR. Merging doesn't upgrade anything: the upgrade runs when the template is
   synced (see
-  [Cluster Upgrades](#cluster-upgrades)).
+  [Cluster Upgrades](#cluster-upgrades)). Kubernetes patches get their own PR
+  (`separateMinorPatch`), so a new minor can stay open until the running Talos version supports it
+  without hiding patches for the current one. Kubernetes 1.38 is waiting for Talos 1.15:
+  [#315](https://github.com/dyegoe/homelab/issues/315).
 
 `extends: ["config:recommended"]` — no automerge, so every bump still lands as a normal PR to
 review and merge by hand, same as the manual bumps this replaces.
