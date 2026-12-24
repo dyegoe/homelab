@@ -521,11 +521,11 @@ It recreates the cluster from the template with a `bootstrapSpec` that points at
 
 ## Full cluster shutdown
 
-For powering off all three nodes at once (moving hardware, power work). Last used 2026-11-08 to
-move the nodes into the wall rack. It's mutating, so the user runs it.
+For powering off all four nodes at once (moving hardware, power work). Last used 2026-11-08, with the
+three control planes only, to move the nodes into the wall rack. It's mutating, so the user runs it.
 
 **Why `--force`**: by default `talosctl shutdown` cordons and drains the node first. That works for
-one node, not all three. After the second node goes down, etcd has 1 of 3 members and no quorum, so
+one node, not all of them. After the second control plane goes down, etcd has 1 of 3 members and no quorum, so
 the API is gone and the last drain can't finish. The last node also has nowhere to evict to, and
 Longhorn's instance-manager PodDisruptionBudgets block its drain anyway. `--force` skips the
 cordon/drain. The kubelet still terminates pods ("Pod was terminated in response to imminent node
@@ -541,20 +541,20 @@ kubectl -n longhorn-system get volumes.longhorn.io
 talosctl -n 172.31.86.11 etcd snapshot ./etcd-pre-shutdown-$(date +%F).db
 ```
 
-**Shut down** all three together:
+**Shut down** all four together:
 
 ```bash
-talosctl -n 172.31.86.11,172.31.86.12,172.31.86.13 shutdown --force
+talosctl -n 172.31.86.11,172.31.86.12,172.31.86.13,172.31.86.14 shutdown --force
 ```
 
-Wait until all three are off before unplugging. Omni shows the machines as disconnected, and
+Wait until all four are off before unplugging. Omni shows the machines as disconnected, and
 there are no Telegram alerts, since Alertmanager runs in the cluster.
 
 **While moving**: the new switch ports must carry VLAN 86 (static IPs and the `172.31.86.10` VIP
 depend on it), and each node keeps its own install disk (`/dev/nvme0n1`).
 
-**Power on** all three at about the same time: etcd needs 2 of 3 members before the API answers.
-Then check:
+**Power on** all four at about the same time: etcd needs 2 of its 3 members (the control planes) before
+the API answers. sorgu, the worker, has no etcd member. Then check:
 
 1. Nodes Ready, and etcd has all 3 members, none stuck as a learner:
    `talosctl -n 172.31.86.11 etcd members`
