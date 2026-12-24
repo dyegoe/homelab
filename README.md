@@ -152,11 +152,12 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
   - CPU: i5-6500T 4 CPUs @ 2.50GHz
   - RAM: 32 GB
   - NVMe SSD: 1 TB (`/dev/nvme0n1`) KINGSTON SNV2S1000G
-- `sorgu.nodes.ee`: HP ProDesk 400 G2 (worker, added 2026-12)
-  - CPU: i5-6500T 4 CPUs @ 2.50GHz
+- `sorgu.nodes.ee`: HP EliteDesk 800 G2 DM (worker, BIOS 02.63). It replaced the HP ProDesk 400 G2
+  that was sorgu from 2026-12-02, and joined as a new Omni machine.
+  - CPU: i5-6500 4 CPUs @ 3.20GHz
   - RAM: 16 GB
-  - NVMe SSD: 256 GB (`/dev/nvme0n1`) INTEL SSDPEKKF256G7L: Talos install disk
-  - SATA SSD: 256 GB SAMSUNG MZ7LN256 (WWID `naa.5002538d41205f3c`): Longhorn only, a `partition`
+  - NVMe SSD: 256 GB (`/dev/nvme0n1`) OSC PCIe 256GB: Talos install disk
+  - SATA SSD: 256 GB SanDisk SD8TB8U-256G (WWID `naa.5001b448b4e79c4c`): Longhorn only, a `partition`
     user volume at `/var/mnt/longhorn` (per-machine patch in `talos/cluster.yaml`)
 
 The control planes keep Longhorn in a directory on the install disk's EPHEMERAL partition. A node with
@@ -230,8 +231,9 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
    _After Power Loss_ to _Power On_ while in the BIOS. Afterwards the machine only boots
    Sidero-signed images.
    - **Enroll from a stick that also adds Microsoft's keys.** Omni's ISO enrolls Sidero's keys only,
-     and the original kihnu (800 G2) never POSTed again after that (#265); the 800 G3 enrolled fine
-     with Microsoft's keys added. Omni's media presets can't set it, so use a separate,
+     and the original kihnu (800 G2, BIOS 02.47) never POSTed again after that (#265). With
+     Microsoft's keys added, the 800 G3 enrolled fine, and so did another 800 G2 (the current sorgu,
+     updated to BIOS 02.63 first). Omni's media presets can't set it, so use a separate,
      enrollment-only Image Factory ISO with no join token (the Talos version on it doesn't matter),
      then boot the Omni ISO to join:
 
@@ -262,6 +264,24 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
    [scale up or down](https://docs.siderolabs.com/omni/cluster-management/scale-your-cluster/scale-a-cluster-up-or-down)
    docs.
 6. Add the node to [Hardware Specifications](#hardware-specifications) and the static leases above.
+
+To replace a node under the same name, remove the old one first (its own PR and `sync`), then add the
+new one:
+
+1. `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`, and check that no Longhorn
+   replica is left on it.
+2. Turn off Longhorn scheduling on it before the `sync`. `kubectl drain` doesn't do that, and Longhorn
+   then keeps the old node's record: its webhook refuses to delete a node that still allows scheduling
+   ([`validator.go`](https://github.com/longhorn/longhorn-manager/blob/v1.13.1/webhook/resources/node/validator.go#L316-L325),
+   seen when the ProDesk left on 2026-12-24). If the record is already stuck, the same patch lets
+   Longhorn delete it by itself:
+
+   ```bash
+   kubectl -n longhorn-system patch nodes.longhorn.io <node> --type merge -p '{"spec":{"allowScheduling":false}}'
+   ```
+
+3. `sync` the removal with the old machine still powered on, so Omni can reset it. Power it off once
+   it's back in maintenance mode.
 
 History: the configs were first generated with [`talhelper`](https://github.com/budimanjojo/talhelper),
 which was archived upstream on 2026-08-26 and vendored a pre-release Talos machinery that generated a

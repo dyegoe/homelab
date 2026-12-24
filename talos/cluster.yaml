@@ -71,7 +71,8 @@ patches:
     file: patches/etcd-metrics.yaml
 ---
 kind: Workers
-machines: [] # sorgu is being replaced: its new board joins in a follow-up change
+machines:
+  - 4b8a24bf-6b8b-11e6-9c43-bc0000440000 # sorgu (HP EliteDesk 800 G2 DM, replaced the ProDesk 400 G2)
 patches:
   - idOverride: 116-k8s-nodes-ee-worker-network
     annotations:
@@ -116,3 +117,35 @@ patches:
       kind: HostnameConfig
       auto: "off"
       hostname: ruhnu.nodes.ee
+---
+# sorgu: HP EliteDesk 800 G2 DM worker. Talos goes on the NVMe; the SATA SSD is Longhorn's alone.
+kind: Machine
+name: 4b8a24bf-6b8b-11e6-9c43-bc0000440000
+install:
+  disk: /dev/nvme0n1 # OSC PCIe 256GB, serial OSC21081200000004566
+patches:
+  - idOverride: 200-hostname-4b8a24bf-6b8b-11e6-9c43-bc0000440000
+    annotations:
+      name: Hostname sorgu
+    inline:
+      apiVersion: v1alpha1
+      kind: HostnameConfig
+      auto: "off"
+      hostname: sorgu.nodes.ee
+  # Overrides the cluster-wide `longhorn` volume (a directory on EPHEMERAL, see patches/node.yaml) with
+  # a partition taking the whole SATA SSD; same name, so still /var/mnt/longhorn and no Longhorn
+  # change. Selected by WWID: Talos reports no serial for this disk, and /dev/sd* names can move (a
+  # card reader is /dev/sdb).
+  - idOverride: 210-longhorn-disk-4b8a24bf-6b8b-11e6-9c43-bc0000440000
+    annotations:
+      name: Longhorn on the SATA SSD (sorgu)
+    inline:
+      apiVersion: v1alpha1
+      kind: UserVolumeConfig
+      name: longhorn
+      volumeType: partition
+      provisioning:
+        diskSelector:
+          match: disk.wwid == "naa.5001b448b4e79c4c" # SanDisk SD8TB8U-256G
+        minSize: 200GB
+        grow: true
