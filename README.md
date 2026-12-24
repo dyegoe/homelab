@@ -138,24 +138,32 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 
 ### Hardware Specifications
 
+Read from the running nodes on 2026-12-24 (`talosctl get` `systeminformation`, `processors`,
+`memorymodules` and `disks`, and the SMBIOS tables for the memory type). All memory is DDR4 SO-DIMM,
+two modules per node with both slots used. It runs slower than the modules' rating on every node.
+
 - `kihnu.nodes.ee`: HP EliteDesk 800 G3 DM 35W (since 2026-12-08). The original 800 G2 board stopped
   POSTing after Secure Boot key enrolment on 2026-12-06 (#265); this board took over its RAM and
   NVMe and joined as a new Omni machine.
+  - BIOS: P21 02.49
   - CPU: i5-7500T 4 CPUs @ 2.70GHz
-  - RAM: 32 GB
+  - RAM: 32 GB (2x 16 GB) DDR4-3200 G.Skill F4-3200C22-16GRS, running at 2400 MT/s
   - NVMe SSD: 1 TB (`/dev/nvme0n1`) SAMSUNG MZVLB1T0HALR-000H2
-- `muhu.nodes.ee`: HP EliteDesk 800 G2
+- `muhu.nodes.ee`: HP EliteDesk 800 G2 DM 35W
+  - BIOS: N21 02.63
   - CPU: i5-6500T 4 CPUs @ 2.50GHz
-  - RAM: 32 GB
+  - RAM: 32 GB (2x 16 GB) DDR4-3200 G.Skill F4-3200C22-16GRS, running at 2133 MT/s
   - NVMe SSD: 1 TB (`/dev/nvme0n1`) SAMSUNG MZVLB1T0HALR-000H2
-- `ruhnu.nodes.ee`: Lenovo ThinkCentre M910q
+- `ruhnu.nodes.ee`: Lenovo ThinkCentre M910q (10MUS0J600)
+  - BIOS: M1AKT35A
   - CPU: i5-6500T 4 CPUs @ 2.50GHz
-  - RAM: 32 GB
+  - RAM: 32 GB (2x 16 GB) DDR4-3200 Lexar LD4AS016G-3200ST, running at 2133 MT/s
   - NVMe SSD: 1 TB (`/dev/nvme0n1`) KINGSTON SNV2S1000G
-- `sorgu.nodes.ee`: HP EliteDesk 800 G2 DM (worker, BIOS 02.63). It replaced the HP ProDesk 400 G2
-  that was sorgu from 2026-12-02, and joined as a new Omni machine.
+- `sorgu.nodes.ee`: HP EliteDesk 800 G2 DM 65W (worker, since 2026-12-24). It replaced the HP ProDesk
+  400 G2 that was sorgu from 2026-12-02, and joined as a new Omni machine.
+  - BIOS: N21 02.63
   - CPU: i5-6500 4 CPUs @ 3.20GHz
-  - RAM: 16 GB
+  - RAM: 16 GB (2x 8 GB) DDR4-2400 Samsung M471A1K43CB1-CRC, running at 2133 MT/s
   - NVMe SSD: 256 GB (`/dev/nvme0n1`) OSC PCIe 256GB: Talos install disk
   - SATA SSD: 256 GB SanDisk SD8TB8U-256G (WWID `naa.5001b448b4e79c4c`): Longhorn only, a `partition`
     user volume at `/var/mnt/longhorn` (per-machine patch in `talos/cluster.yaml`)
@@ -249,6 +257,12 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
      boots on its own until Omni installs Talos. If the machine first connected to Omni before the
      wipe, remove its stale entry in Omni's Machines page and boot again: otherwise it reconnects
      under a random ID instead of its SMBIOS UUID (observed, not documented).
+   - **Wipe a second disk that Longhorn will use, before the node joins.** Any old partitions on it
+     (sorgu's SanDisk came with Windows 11) leave no room for the `longhorn` partition: the volume goes
+     to `failed` with `have not enough space`, and Longhorn silently uses `/var/mnt/longhorn` on the
+     install disk instead. Omni's machine status lists the disks but not their partitions, so check
+     before racking the machine. To fix it after joining, see
+     [below](#second-disk-not-empty-when-the-node-joined).
 4. The node appears under **Machines** in maintenance mode. Copy its ID (`…` → **Copy Machine ID**)
    and check `omnictl get machinestatus <id> -o yaml`: `securitystate.secureboot: true`, and the
    disks under `hardware.blockdevices`. The maintenance API isn't reachable on the LAN once the node
@@ -263,6 +277,14 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
    then `diff` and `sync` as described in [Omni](#omni-cluster-management). See Omni's
    [scale up or down](https://docs.siderolabs.com/omni/cluster-management/scale-your-cluster/scale-a-cluster-up-or-down)
    docs.
+
+   **Remove the USB stick once Talos is installed**, at the first restart after the `sync`. If the
+   machine boots the stick again, Talos finds itself installed on the disk and stops there on purpose
+   (`talos.halt_if_installed=1` on the ISO,
+   [`haltIfInstalled`](https://github.com/siderolabs/talos/blob/v1.14.7/internal/app/machined/pkg/runtime/v1alpha1/v1alpha1_sequencer_tasks.go#L1323-L1342)).
+   It then answers ping, but has no Talos API and stays disconnected in Omni, as sorgu did on
+   2026-12-24. Pull the stick and power-cycle it; no second `sync` is needed.
+
 6. Add the node to [Hardware Specifications](#hardware-specifications) and the static leases above.
 
 To replace a node under the same name, remove the old one first (its own PR and `sync`), then add the
@@ -288,6 +310,35 @@ which was archived upstream on 2026-08-26 and vendored a pre-release Talos machi
 wrong `KubeEtcdEncryptionConfig` key name during the Talos v1.14.0 multi-doc migration (commit
 `e186c23` moved to topf). topf was replaced by Omni on 2026-10-20 (import) and 2026-10-27 (cluster
 template).
+
+#### Second disk not empty when the node joined
+
+Done on sorgu on 2026-12-24. Only do this while the node holds no Longhorn replicas:
+
+1. Find the disk Longhorn created on the install disk, turn off its scheduling, then remove it (as two
+   patches; Longhorn refuses to remove a disk that still allows scheduling):
+
+   ```bash
+   kubectl -n longhorn-system get nodes.longhorn.io <node> -o jsonpath='{.spec.disks}'
+   kubectl -n longhorn-system patch nodes.longhorn.io <node> --type merge -p '{"spec":{"disks":{"<disk>":{"allowScheduling":false}}}}'
+   kubectl -n longhorn-system patch nodes.longhorn.io <node> --type merge -p '{"spec":{"disks":{"<disk>":null}}}'
+   ```
+
+2. Check the model and WWID of the second disk, wipe it (this erases everything on it) and reboot:
+
+   ```bash
+   talosctl -n <ip> get disk sda -o yaml | grep -E 'model|wwid'
+   talosctl -n <ip> wipe disk sda
+   talosctl -n <ip> reboot
+   ```
+
+3. Check that `u-longhorn` is `ready` on the second disk, and only then add it back to Longhorn
+   (`storageReserved` is 30% of the disk, in bytes):
+
+   ```bash
+   talosctl -n <ip> get volumestatus u-longhorn
+   kubectl -n longhorn-system patch nodes.longhorn.io <node> --type merge -p '{"spec":{"disks":{"sata-ssd":{"path":"/var/mnt/longhorn","diskType":"filesystem","allowScheduling":true,"evictionRequested":false,"storageReserved":76780226150,"tags":[]}}}}'
+   ```
 
 ### Network CNI
 
@@ -470,11 +521,11 @@ It recreates the cluster from the template with a `bootstrapSpec` that points at
 
 ## Full cluster shutdown
 
-For powering off all three nodes at once (moving hardware, power work). Last used 2026-11-08 to
-move the nodes into the wall rack. It's mutating, so the user runs it.
+For powering off all four nodes at once (moving hardware, power work). Last used 2026-11-08, with the
+three control planes only, to move the nodes into the wall rack. It's mutating, so the user runs it.
 
 **Why `--force`**: by default `talosctl shutdown` cordons and drains the node first. That works for
-one node, not all three. After the second node goes down, etcd has 1 of 3 members and no quorum, so
+one node, not all of them. After the second control plane goes down, etcd has 1 of 3 members and no quorum, so
 the API is gone and the last drain can't finish. The last node also has nowhere to evict to, and
 Longhorn's instance-manager PodDisruptionBudgets block its drain anyway. `--force` skips the
 cordon/drain. The kubelet still terminates pods ("Pod was terminated in response to imminent node
@@ -490,20 +541,20 @@ kubectl -n longhorn-system get volumes.longhorn.io
 talosctl -n 172.31.86.11 etcd snapshot ./etcd-pre-shutdown-$(date +%F).db
 ```
 
-**Shut down** all three together:
+**Shut down** all four together:
 
 ```bash
-talosctl -n 172.31.86.11,172.31.86.12,172.31.86.13 shutdown --force
+talosctl -n 172.31.86.11,172.31.86.12,172.31.86.13,172.31.86.14 shutdown --force
 ```
 
-Wait until all three are off before unplugging. Omni shows the machines as disconnected, and
+Wait until all four are off before unplugging. Omni shows the machines as disconnected, and
 there are no Telegram alerts, since Alertmanager runs in the cluster.
 
 **While moving**: the new switch ports must carry VLAN 86 (static IPs and the `172.31.86.10` VIP
 depend on it), and each node keeps its own install disk (`/dev/nvme0n1`).
 
-**Power on** all three at about the same time: etcd needs 2 of 3 members before the API answers.
-Then check:
+**Power on** all four at about the same time: etcd needs 2 of its 3 members (the control planes) before
+the API answers. sorgu, the worker, has no etcd member. Then check:
 
 1. Nodes Ready, and etcd has all 3 members, none stuck as a learner:
    `talosctl -n 172.31.86.11 etcd members`
@@ -627,8 +678,8 @@ hang happened in the reboot handoff. It happened again on 2026-10-26 in the firs
 upgrade (`v1.14.4` → `v1.14.5`): `muhu` was upgraded first, dropped off the network, and booted
 `v1.14.5` after a power-cycle. The hung boots' own logs were lost (Talos doesn't keep logs from
 previous boots), so kexec is the **suspected, not proven** cause. A hang right after kexec with a
-black screen is a known failure mode on some firmware/GPU/NIC combinations. The nodes aren't
-identical hardware: `kihnu` is an HP EliteDesk 800 G2 DM 65W (BIOS 02.47), `muhu` the 35W model
+black screen is a known failure mode on some firmware/GPU/NIC combinations. The nodes weren't
+identical hardware: `kihnu` was then an HP EliteDesk 800 G2 DM 65W (BIOS 02.47), `muhu` the 35W model
 (BIOS 02.63), `ruhnu` a Lenovo `10MUS0J600`.
 
 Omni has no equivalent of `--reboot-mode powercycle`, so kexec is now disabled for good with the
