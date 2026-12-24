@@ -284,6 +284,7 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
    [`haltIfInstalled`](https://github.com/siderolabs/talos/blob/v1.14.7/internal/app/machined/pkg/runtime/v1alpha1/v1alpha1_sequencer_tasks.go#L1323-L1342)).
    It then answers ping, but has no Talos API and stays disconnected in Omni, as sorgu did on
    2026-12-24. Pull the stick and power-cycle it; no second `sync` is needed.
+
 6. Add the node to [Hardware Specifications](#hardware-specifications) and the static leases above.
 
 To replace a node under the same name, remove the old one first (its own PR and `sync`), then add the
