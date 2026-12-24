@@ -138,9 +138,9 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 
 ### Hardware Specifications
 
-Read from the running nodes on 2026-12-24 (`talosctl get` `systeminformation`,
-`processors`, `memorymodules` and `disks`, and the SMBIOS tables for the memory type). All memory is DDR4 SO-DIMM, two modules per
-node with both slots used. It runs slower than the modules' rating on every node.
+Read from the running nodes on 2026-12-24 (`talosctl get` `systeminformation`, `processors`,
+`memorymodules` and `disks`, and the SMBIOS tables for the memory type). All memory is DDR4 SO-DIMM,
+two modules per node with both slots used. It runs slower than the modules' rating on every node.
 
 - `kihnu.nodes.ee`: HP EliteDesk 800 G3 DM 35W (since 2026-12-08). The original 800 G2 board stopped
   POSTing after Secure Boot key enrolment on 2026-12-06 (#265); this board took over its RAM and
@@ -304,6 +304,12 @@ new one:
 3. `sync` the removal with the old machine still powered on, so Omni can reset it. Power it off once
    it's back in maintenance mode.
 
+History: the configs were first generated with [`talhelper`](https://github.com/budimanjojo/talhelper),
+which was archived upstream on 2026-08-26 and vendored a pre-release Talos machinery that generated a
+wrong `KubeEtcdEncryptionConfig` key name during the Talos v1.14.0 multi-doc migration (commit
+`e186c23` moved to topf). topf was replaced by Omni on 2026-10-20 (import) and 2026-10-27 (cluster
+template).
+
 #### Second disk not empty when the node joined
 
 Done on sorgu on 2026-12-24. Only do this while the node holds no Longhorn replicas:
@@ -332,12 +338,6 @@ Done on sorgu on 2026-12-24. Only do this while the node holds no Longhorn repli
    talosctl -n <ip> get volumestatus u-longhorn
    kubectl -n longhorn-system patch nodes.longhorn.io <node> --type merge -p '{"spec":{"disks":{"sata-ssd":{"path":"/var/mnt/longhorn","diskType":"filesystem","allowScheduling":true,"evictionRequested":false,"storageReserved":76780226150,"tags":[]}}}}'
    ```
-
-History: the configs were first generated with [`talhelper`](https://github.com/budimanjojo/talhelper),
-which was archived upstream on 2026-08-26 and vendored a pre-release Talos machinery that generated a
-wrong `KubeEtcdEncryptionConfig` key name during the Talos v1.14.0 multi-doc migration (commit
-`e186c23` moved to topf). topf was replaced by Omni on 2026-10-20 (import) and 2026-10-27 (cluster
-template).
 
 ### Network CNI
 
