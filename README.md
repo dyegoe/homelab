@@ -141,8 +141,8 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 Read from the running nodes on 2026-12-24 (`talosctl get` `systeminformation`, `processors`,
 `memorymodules` and `disks`, and the SMBIOS tables for the memory type). All memory is DDR4 SO-DIMM,
 two modules per node with both slots used. It runs slower than the modules' rating on every node.
-vormsi was added on 2026-12-27 from Omni's machine status, so its memory type and speed are not
-checked yet.
+vormsi was read the same way on 2026-12-27; its BIOS reports the modules' rating as 2133 MT/s, but both
+part numbers are sold as DDR4-2400.
 
 - `kihnu.nodes.ee`: HP EliteDesk 800 G3 DM 35W (since 2026-12-08). The original 800 G2 board stopped
   POSTing after Secure Boot key enrolment on 2026-12-06 (#265); this board took over its RAM and
@@ -173,7 +173,8 @@ checked yet.
   2026-12-24)
   - BIOS: N23 02.45
   - CPU: i5-6500T 4 CPUs @ 2.50GHz
-  - RAM: 16 GB (2x 8 GB, one Hynix and one Micron module)
+  - RAM: 16 GB (2x 8 GB) DDR4-2400, one Hynix HMA81GS6AFR8N-UH and one Micron 8ATF1G64HZ-2G3B1,
+    running at 2133 MT/s
   - NVMe SSD: 256 GB (`/dev/nvme0n1`) INTEL SSDPEKKF256G7L: Talos install disk
   - SATA SSD: 256 GB SAMSUNG MZ7LN256 (WWID `naa.5002538d41205f3c`): Longhorn only, like sorgu's
 
