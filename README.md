@@ -16,7 +16,7 @@ written down next to the thing they apply to.
 
 | Layer         | What                                                                                             | Notes                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| OS            | Talos Linux (SecureBoot images, enforced on all but muhu: #265), 3 control planes + 1 worker     | Managed by [Omni](#omni-cluster-management) (SaaS, Hobby tier) from a cluster template, `talos/cluster.yaml` |
+| OS            | Talos Linux (SecureBoot images, enforced on all but muhu: #265), 3 control planes + 2 workers    | Managed by [Omni](#omni-cluster-management) (SaaS, Hobby tier) from a cluster template, `talos/cluster.yaml` |
 | Networking    | Cilium (kube-proxy replacement, native routing), Gateway API, BGP peering with a Mikrotik router | LoadBalancer IPs are advertised over BGP, not L2                                                             |
 | GitOps        | ArgoCD (self-managed), App-of-Apps for addons, ApplicationSet + `charts/tenant` for hosted apps  | [Renovate](https://docs.renovatebot.com/) opens the version-bump PRs                                         |
 | Delivery      | Kargo + Argo Rollouts                                                                            | Warehouse → `dev` (automatic) → `prd` (manual approval), provisioned per app from one `config.json`          |
@@ -141,6 +141,8 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
 Read from the running nodes on 2026-12-24 (`talosctl get` `systeminformation`, `processors`,
 `memorymodules` and `disks`, and the SMBIOS tables for the memory type). All memory is DDR4 SO-DIMM,
 two modules per node with both slots used. It runs slower than the modules' rating on every node.
+vormsi was added on 2026-12-27 from Omni's machine status, so its memory type and speed are not
+checked yet.
 
 - `kihnu.nodes.ee`: HP EliteDesk 800 G3 DM 35W (since 2026-12-08). The original 800 G2 board stopped
   POSTing after Secure Boot key enrolment on 2026-12-06 (#265); this board took over its RAM and
@@ -167,6 +169,13 @@ two modules per node with both slots used. It runs slower than the modules' rati
   - NVMe SSD: 256 GB (`/dev/nvme0n1`) OSC PCIe 256GB: Talos install disk
   - SATA SSD: 256 GB SanDisk SD8TB8U-256G (WWID `naa.5001b448b4e79c4c`): Longhorn only, a `partition`
     user volume at `/var/mnt/longhorn` (per-machine patch in `talos/cluster.yaml`)
+- `vormsi.nodes.ee`: HP ProDesk 400 G2 Mini (worker, since 2026-12-27; it was sorgu from 2026-12-02 to
+  2026-12-24)
+  - BIOS: N23 02.45
+  - CPU: i5-6500T 4 CPUs @ 2.50GHz
+  - RAM: 16 GB (2x 8 GB, one Hynix and one Micron module)
+  - NVMe SSD: 256 GB (`/dev/nvme0n1`) INTEL SSDPEKKF256G7L: Talos install disk
+  - SATA SSD: 256 GB SAMSUNG MZ7LN256 (WWID `naa.5002538d41205f3c`): Longhorn only, like sorgu's
 
 The control planes keep Longhorn in a directory on the install disk's EPHEMERAL partition. A node with
 a second disk can give Longhorn the whole disk instead, by overriding the cluster-wide `longhorn`
@@ -178,7 +187,8 @@ a second disk can give Longhorn the whole disk instead, by overriding the cluste
   (`ee.dyn.dyego.com.br`); also the CAPsMAN controller for the Wi-Fi
 - Wi-Fi access point: Mikrotik hAP ax² (C52iG-5HaxD2HaxD), RouterOS 7.25.2, `172.31.85.2`
   (`ee2.dyn.dyego.com.br`); a CAPsMAN-managed CAP serving the same SSID
-- Network switch: Mikrotik CSS326-24G-2S+, SwOS v2.19, `172.31.85.3` (`switch-ee`)
+- Network switch: Mikrotik CSS326-24G-2S+, SwOS v2.19, `172.31.85.3` (`switch-ee`).
+  Port 13 only links at 100 Mb/s: don't use it (#327)
 - Monitoring: all three are polled over SNMP by the `snmp-exporter` addon (#248). The routers use
   SNMPv3 (user `snmp-exporter`, SHA256/AES, allow-listed to `172.31.86.0/24`); the switch uses
   SNMPv2c. Credentials are in the 1Password item `homelab-snmp-exporter`. Grafana dashboard:
@@ -191,6 +201,7 @@ a second disk can give Longhorn the whole disk instead, by overriding the cluste
   - 172.31.86.12 (muhu.nodes.ee)
   - 172.31.86.13 (ruhnu.nodes.ee)
   - 172.31.86.14 (sorgu.nodes.ee)
+  - 172.31.86.15 (vormsi.nodes.ee)
 - Cilium BGP peering with Mikrotik router — see [Advanced Networking](#advanced-networking)
 
 ### Talos Linux installation
@@ -521,7 +532,7 @@ It recreates the cluster from the template with a `bootstrapSpec` that points at
 
 ## Full cluster shutdown
 
-For powering off all four nodes at once (moving hardware, power work). Last used 2026-11-08, with the
+For powering off all five nodes at once (moving hardware, power work). Last used 2026-11-08, with the
 three control planes only, to move the nodes into the wall rack. It's mutating, so the user runs it.
 
 **Why `--force`**: by default `talosctl shutdown` cordons and drains the node first. That works for
@@ -541,20 +552,20 @@ kubectl -n longhorn-system get volumes.longhorn.io
 talosctl -n 172.31.86.11 etcd snapshot ./etcd-pre-shutdown-$(date +%F).db
 ```
 
-**Shut down** all four together:
+**Shut down** all five together:
 
 ```bash
-talosctl -n 172.31.86.11,172.31.86.12,172.31.86.13,172.31.86.14 shutdown --force
+talosctl -n 172.31.86.11,172.31.86.12,172.31.86.13,172.31.86.14,172.31.86.15 shutdown --force
 ```
 
-Wait until all four are off before unplugging. Omni shows the machines as disconnected, and
+Wait until all five are off before unplugging. Omni shows the machines as disconnected, and
 there are no Telegram alerts, since Alertmanager runs in the cluster.
 
 **While moving**: the new switch ports must carry VLAN 86 (static IPs and the `172.31.86.10` VIP
 depend on it), and each node keeps its own install disk (`/dev/nvme0n1`).
 
-**Power on** all four at about the same time: etcd needs 2 of its 3 members (the control planes) before
-the API answers. sorgu, the worker, has no etcd member. Then check:
+**Power on** all five at about the same time: etcd needs 2 of its 3 members (the control planes) before
+the API answers. The workers, sorgu and vormsi, have no etcd member. Then check:
 
 1. Nodes Ready, and etcd has all 3 members, none stuck as a learner:
    `talosctl -n 172.31.86.11 etcd members`
