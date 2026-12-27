@@ -73,6 +73,7 @@ patches:
 kind: Workers
 machines:
   - 4b8a24bf-6b8b-11e6-9c43-bc0000440000 # sorgu (HP EliteDesk 800 G2 DM, replaced the ProDesk 400 G2)
+  - 8250ce6c-245c-11e6-bb61-86188f06802e # vormsi (HP ProDesk 400 G2 Mini, the former sorgu)
 patches:
   - idOverride: 116-k8s-nodes-ee-worker-network
     annotations:
@@ -147,5 +148,34 @@ patches:
       provisioning:
         diskSelector:
           match: disk.wwid == "naa.5001b448b4e79c4c" # SanDisk SD8TB8U-256G
+        minSize: 200GB
+        grow: true
+---
+# vormsi: HP ProDesk 400 G2 Mini worker, sorgu until 2026-12-24. Same disk layout as sorgu.
+kind: Machine
+name: 8250ce6c-245c-11e6-bb61-86188f06802e
+install:
+  disk: /dev/nvme0n1 # INTEL SSDPEKKF256G7L, serial BTPY747619J5256D
+patches:
+  - idOverride: 200-hostname-8250ce6c-245c-11e6-bb61-86188f06802e
+    annotations:
+      name: Hostname vormsi
+    inline:
+      apiVersion: v1alpha1
+      kind: HostnameConfig
+      auto: "off"
+      hostname: vormsi.nodes.ee
+  # Longhorn on the whole SATA SSD, selected by WWID: see sorgu above.
+  - idOverride: 210-longhorn-disk-8250ce6c-245c-11e6-bb61-86188f06802e
+    annotations:
+      name: Longhorn on the SATA SSD (vormsi)
+    inline:
+      apiVersion: v1alpha1
+      kind: UserVolumeConfig
+      name: longhorn
+      volumeType: partition
+      provisioning:
+        diskSelector:
+          match: disk.wwid == "naa.5002538d41205f3c" # SAMSUNG MZ7LN256
         minSize: 200GB
         grow: true
