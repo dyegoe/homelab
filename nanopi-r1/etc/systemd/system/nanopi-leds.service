@@ -1,0 +1,11 @@
+[Unit]
+Description=Configure NanoPi R1 WAN and UPS LAN LEDs
+After=network.target nut-driver.target nut-server.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nanopi-led-init.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
