@@ -17,10 +17,11 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: remote-herdr
-  # No `automated` yet: the resources were first applied by hand, so the first sync is manual (see
-  # README.md, "Adopting existing (non-GitOps) resources"). No CreateNamespace either: the Namespace
-  # is a manifest, because it carries the Pod Security labels.
+  # No CreateNamespace: the Namespace is a manifest, because it carries the Pod Security labels.
   syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
     retry:
       limit: 5
       backoff:
