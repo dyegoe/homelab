@@ -28,10 +28,12 @@ features:
   # through Omni. ~80 MB each; the bucket's lifecycle rule expires them after 30 days.
   backupConfiguration:
     interval: 24h
-# Longhorn needs both. The nodes run schematic bf286844… (never publish the full ID: the schematic
-# embeds the Omni join token); adding/removing an extension changes it and triggers a rolling upgrade.
+# Longhorn needs iscsi-tools and util-linux-tools; nut-client shuts the node down on a UPS signal
+# (config in patches/nut-client.tpl.yaml). Never publish the full schematic ID: it embeds the Omni
+# join token. Adding/removing an extension changes it and triggers a rolling upgrade.
 systemExtensions:
   - siderolabs/iscsi-tools
+  - siderolabs/nut-client
   - siderolabs/util-linux-tools
 # idOverride keeps the ConfigPatch IDs created before the template existed, so syncing updates them
 # in place instead of delete + create.
@@ -48,6 +50,10 @@ patches:
     annotations:
       name: Disable kexec reboots
     file: patches/no-kexec.yaml
+  - idOverride: 140-k8s-nodes-ee-nut-client
+    annotations:
+      name: NUT client (UPS shutdown)
+    file: patches/nut-client.rendered.yaml
 ---
 kind: ControlPlane
 machines:
