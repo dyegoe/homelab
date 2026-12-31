@@ -129,6 +129,11 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
     - [How it's wired](#how-its-wired)
     - [Enabling backups on an existing Cluster: gotchas](#enabling-backups-on-an-existing-cluster-gotchas)
     - [Recovery runbook and drill](#recovery-runbook-and-drill)
+  - [Remote herdr sessions](#remote-herdr-sessions)
+    - [Connecting](#connecting)
+    - [First-time setup](#first-time-setup)
+    - [What survives a restart](#what-survives-a-restart)
+    - [Maintenance](#maintenance)
   - [Bootstrap sequence summary](#bootstrap-sequence-summary)
   - [Development (pre-commit hooks)](#development-pre-commit-hooks)
 
@@ -1084,6 +1089,7 @@ Adding an app is one `config.json` plus the 1Password items it references — th
 | `cloudnative-pg`                | `0`       | yes       | CloudNativePG Postgres operator (`cnpg-system` namespace) - webhook `caBundle` is self-managed by the operator at runtime, so it's excluded via `ignoreDifferences`              |
 | `omni-backup-check`             | `0`       | yes       | CronJob that fails (→ `KubeJobFailed`) when Omni's etcd backups stop landing in R2 — see [Etcd backups](#etcd-backups)                                                           |
 | `plugin-barman-cloud`           | `1`       | yes       | CNPG-I Barman Cloud backup plugin (`cnpg-system`) - after `cloudnative-pg` (needs its CRDs) and `cert-manager` (chart creates an `Issuer` + mTLS `Certificate`s)                 |
+| `remote-herdr`                  | `0`       | not yet   | SSH-reachable herdr and Claude Code sessions, applied by hand first, so automated sync follows after a clean manual sync — see [Remote herdr sessions](#remote-herdr-sessions)   |
 | `snmp-exporter`                 | `0`       | yes       | snmp_exporter polling the MikroTik routers (SNMPv3) and switch (SNMPv2c) on VLAN 85, one ServiceMonitor per device (`monitoring`)                                                |
 | `kargo`                         | `1`       | yes       | Platform; the hosted apps (`website`, `helloworld`, `catering-calculator`) are provisioned via `charts/tenant` — see [Kargo](#kargo)                                             |
 
@@ -2231,6 +2237,109 @@ with a different target, delete the Cluster and apply again.
 - Point-in-time: added an ingredient `pitr-drill` in prd at 14:18:10 UTC, then restored with
   `targetTime: 14:17:53Z`. The log said `recovery stopping before commit of transaction 820, time
 2026-11-29 14:18:10`, and the restore had 21 ingredients and no `pitr-drill`, against 22 in prd.
+
+## Remote herdr sessions
+
+[herdr](https://github.com/herdrdev/herdr) is a terminal workspace manager for AI coding agents. The
+`remote-herdr` addon ([`addons/remote-herdr/`](addons/remote-herdr/)) runs its server in a pod, so
+sessions keep running while the laptop sleeps or changes networks, and the laptop reattaches over SSH.
+
+- **Image**: `ghcr.io/dyegoe/remote-herdr`, built in a separate private repo: Debian slim with herdr,
+  Claude Code and an `sshd` that runs as UID 1000.
+- **Storage**: the whole home folder is one Longhorn volume in the `longhorn-backup` class, so it gets
+  the [daily R2 backup](#backups-cloudflare-r2). It holds the Claude login, so the backups do too.
+- **Access**: LoadBalancer IP `172.31.100.100`, port 2222, public key only. It has no Cloudflare Tunnel
+  or public DNS name.
+- **Isolation**: the agents run arbitrary commands, so the namespace enforces the `restricted` Pod
+  Security level and the pod gets no Kubernetes credentials. There is no network policy: the pod can
+  reach the rest of the network.
+
+### Connecting
+
+In `~/.ssh/config` on the laptop:
+
+```text
+Host remote-herdr
+  HostName 172.31.100.100
+  Port 2222
+  User dyego
+```
+
+Then attach:
+
+```bash
+herdr --remote remote-herdr --remote-keybindings server
+```
+
+`--remote-keybindings server` uses the keybindings from the pod's own `~/.config/herdr/config.toml`
+instead of the laptop's.
+
+Away from home, connect through WireGuard on the Chateau first. The laptop's profile needs
+`172.31.100.0/24` in `AllowedIPs`, and the router's firewall must allow that traffic.
+
+### First-time setup
+
+1. Create two items in the 1Password vault `Kubernetes`:
+
+   | Item                                        | Field               | Value                                                                                                                      |
+   | ------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+   | `homelab-gh-pat-registry-ghcr-remote-herdr` | `.dockerconfigjson` | GHCR pull token, see [Creating a docker-registry (imagePullSecret) item](#creating-a-docker-registry-imagepullsecret-item) |
+   | `homelab-remote-herdr-ssh`                  | `authorized_keys`   | SSH **public** keys, one per line. Keep the private key in another vault: the cluster can read everything in this one      |
+
+2. Sync the `remote-herdr` Application.
+3. On the first SSH connection, check the host key against the pod's:
+
+   ```bash
+   kubectl -n remote-herdr exec remote-herdr-0 -- \
+     ssh-keygen -lf /home/dyego/.config/sshd/ssh_host_ed25519_key.pub
+   ```
+
+4. Attach with herdr, start `claude` and log in. Work in one folder per project (e.g.
+   `~/git/<project>`), not in the home folder: Claude Code doesn't remember the trust answer there.
+
+### What survives a restart
+
+| Survives                               | Lost                                                          |
+| -------------------------------------- | ------------------------------------------------------------- |
+| Everything in `/home/dyego`            | Programs running in a pane                                    |
+| herdr workspaces and layout            | Layout changes from the last ~5 seconds, if the pod is killed |
+| Claude conversations, resumed by herdr | Anything outside the home folder, e.g. packages               |
+| The SSH host key                       |                                                               |
+
+Tested 2026-12-31 by deleting the pod: the workspaces came back and Claude resumed its conversation.
+
+Resuming depends on herdr's Claude hook, which the image installs at every start. If a conversation
+doesn't resume, check that this prints `claude: current`:
+
+```bash
+kubectl -n remote-herdr exec remote-herdr-0 -- herdr integration status
+```
+
+The `preStop` hook stops herdr before the shells die, because a host shutdown can otherwise drop
+workspaces that have Claude panes ([herdr#6592](https://github.com/herdrdev/herdr/issues/6592)).
+
+### Maintenance
+
+Each of these restarts the pod, so finish or pause running work first.
+
+- **Updating herdr or Claude Code**: bump `HERDR_VERSION` and `HERDR_SHA256`, or `CLAUDE_VERSION`, in
+  the image repo's `Dockerfile`. Merging there publishes a new version. Then change the image tag in
+  [`statefulset-remote-herdr.yaml`](addons/remote-herdr/statefulset-remote-herdr.yaml). Renovate
+  doesn't track this image.
+- **Adding or replacing an SSH key**: edit the `authorized_keys` field, sync it, then restart. The key
+  file is a `subPath` mount, which
+  [never updates in a running pod](https://kubernetes.io/docs/concepts/configuration/secret/):
+
+  ```bash
+  kubectl -n remote-herdr annotate externalsecret ssh-authorized-keys force-sync=$(date +%s) --overwrite
+  kubectl -n remote-herdr delete pod remote-herdr-0
+  ```
+
+Renewing the GHCR token needs no restart, since it's only used to pull the image: update the
+1Password item, then force-sync the `ghcr-pull` ExternalSecret the same way.
+
+**Removing the addon** keeps the data: ArgoCD is told not to delete the namespace, so the home
+volume's PVC stays until you delete it by hand.
 
 ## Bootstrap sequence summary
 

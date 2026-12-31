@@ -1,0 +1,91 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: remote-herdr
+  namespace: remote-herdr
+  labels:
+    app.kubernetes.io/name: remote-herdr
+spec:
+  serviceName: remote-herdr
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: remote-herdr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: remote-herdr
+    spec:
+      # Agents run arbitrary commands here, so the pod gets no Kubernetes credentials.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      # Workers only (sorgu, vormsi): they have the most free memory.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        # The default (Always) makes every file on the volume group-writable at each start, and sshd
+        # then refuses its own host key.
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: remote-herdr
+          image: ghcr.io/dyegoe/remote-herdr:0.1.0
+          ports:
+            - name: ssh
+              containerPort: 2222
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 6Gi
+          readinessProbe:
+            tcpSocket:
+              port: ssh
+            periodSeconds: 30
+          lifecycle:
+            # Stop herdr before the shells die, so it saves the full layout:
+            # https://github.com/herdrdev/herdr/issues/6592
+            preStop:
+              exec:
+                command: ["sh", "-c", "herdr server stop || true"]
+          volumeMounts:
+            - name: home
+              mountPath: /home/dyego
+            # subPath mounts just the file. A Secret mounted as a directory is world-writable, which
+            # sshd's StrictModes rejects. Changing the key therefore needs a pod restart.
+            - name: authorized-keys
+              mountPath: /etc/ssh/authorized_keys
+              subPath: authorized_keys
+              readOnly: true
+      volumes:
+        - name: authorized-keys
+          secret:
+            secretName: ssh-authorized-keys
+  volumeClaimTemplates:
+    - metadata:
+        name: home
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: longhorn-backup
+        resources:
+          requests:
+            storage: 20Gi
