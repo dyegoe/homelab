@@ -638,13 +638,15 @@ An Eaton 3S850D (850 VA / 510 W) powers the rack: the five nodes, the CSS326 and
 is to ride out short power cuts, and to shut the nodes down cleanly in long ones. Tracked in
 [#320](https://github.com/dyegoe/homelab/issues/320), which has the measurements and test logs.
 
-> **Status (2026-12-31)**: short cuts are covered. The clean shutdown is **not active yet**: the timer
-> on the NUT server only writes to the log until all five nodes are connected to it.
+> **Status (2026-12-31)**: active. All five nodes are connected to the NUT server, and the timer
+> starts a real shutdown. The full sequence has **not been tested with the nodes yet**, see
+> [Tests and what's still open](#tests-and-whats-still-open).
 
 How a long cut is meant to go:
 
-1. The UPS switches to battery. After 180 s on battery the NUT server sends a forced shutdown (FSD). If
-   mains returns before that, the timer is cancelled. A battery at 20% also triggers it.
+1. The UPS switches to battery. After 300 s on battery the NUT server sends a forced shutdown (FSD). If
+   mains returns before that, the timer is cancelled. A battery at 20% also triggers it. Once the
+   shutdown has started, mains returning doesn't stop it.
 2. `nut-client` on each node runs `/sbin/poweroff`, a normal Talos shutdown with a drain.
 3. The NUT server waits `FINALDELAY` (600 s) for the nodes, halts, and tells the UPS to switch off its
    outlets 20 s later.
@@ -673,7 +675,7 @@ change on either side, use `deploy.sh` (see below). These are the settings that 
 | `upsd.users`    | `[admin]` (primary), `[talos]` (secondary) | The nodes log in as `talos`                                                            |
 | `upsmon.conf`   | `FINALDELAY 600`                           | Time for the nodes to shut down. A starting value, to adjust after timing a real one   |
 | `upsmon.conf`   | `NOTIFYCMD /usr/local/bin/nut-led.sh`      | Sets the LAN LED (solid on mains, blinking on battery), then hands over to `upssched`  |
-| `upssched.conf` | `START-TIMER onbatt-shutdown 180`          | On `ONBATT`, cancelled on `ONLINE`. Runs `/usr/local/bin/upssched-cmd.sh` when it ends |
+| `upssched.conf` | `START-TIMER onbatt-shutdown 300`          | On `ONBATT`, cancelled on `ONLINE`. Runs `/usr/local/bin/upssched-cmd.sh` when it ends |
 
 Why `FINALDELAY` is so long: `nut-client` can't skip the node drain
 ([extensions#1391](https://github.com/siderolabs/extensions/issues/1391), where it took about 6 minutes per
@@ -730,12 +732,13 @@ Measured on the real load at 67% charge: 136 W (20%), with an estimated 16-17 mi
 
 Still open, in this order:
 
-1. Sync the extension, and check that all five nodes are connected.
-2. Enable `upsmon -c fsd` in `/usr/local/bin/upssched-cmd.sh`.
-3. Time a real shutdown and the runtime on a full battery, then adjust the timer and `FINALDELAY`. Both
+1. Time a real shutdown and the runtime on a full battery, then adjust the timer and `FINALDELAY`. Both
    together must fit in the runtime. The 20% trigger alone is too late: by the UPS's estimate it leaves
    only about 5 minutes.
-4. Do a full unplug test with the nodes connected.
+2. Do a full unplug test with the nodes connected.
+3. The goal is to ride out about 30 minutes, which this UPS can't do for the whole rack by its own
+   estimate. After measuring, decide between keeping it as it is, switching the workers off early, or a
+   UPS with a larger battery.
 
 ## Cluster Upgrades
 
