@@ -49,12 +49,20 @@ re-authenticate. Per the mutating-actions rule below, `sync` is for the user to 
 validates and diffs.
 
 ```bash
+# Needed before validate/diff/sync on a fresh clone, or after the template or password changes
+op inject -f -i talos/patches/nut-client.tpl.yaml -o talos/patches/nut-client.rendered.yaml
+
 omnictl cluster template validate -f talos/cluster.yaml   # offline schema check
 omnictl cluster template diff -f talos/cluster.yaml       # read-only diff against live Omni state
 omnictl cluster template sync -f talos/cluster.yaml       # mutating: user runs this
 omnictl cluster template export -c k8s-nodes-ee           # read-only: live state as a template
 omnictl get talosupgradestatus k8s-nodes-ee -o yaml       # upgrade progress / healthcheck holds
 ```
+
+**NUT password**: `talos/cluster.yaml` uses `talos/patches/nut-client.rendered.yaml`, which is gitignored
+because it holds the real password. Edit `nut-client.tpl.yaml`, never the rendered copy, and never read,
+print or commit the rendered copy. `diff` prints the password whenever that patch changes, so in that
+case let the user run it.
 
 **Changing a config**: edit `talos/cluster.yaml` or a file it references, `validate`, then `diff`
 and check it shows exactly the intended change before handing over `sync`. Control planes can't be
