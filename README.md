@@ -58,6 +58,7 @@ argocd/           # ArgoCD bootstrap: its own install, the addon App-of-Apps, th
 addons/<name>/    # one directory per addon: helm/values.yaml, extra manifests, Grafana dashboards
 apps/<name>/      # one config.json per hosted application, consumed by charts/tenant
 charts/tenant/    # Helm chart provisioning a tenant app: ArgoCD Applications + Kargo Project/Warehouse/Stages
+nanopi-r1/        # config files of the NUT server (UPS), and deploy.sh to compare or install them
 scripts/          # pre-commit helper (kustomize build + kubeconform validation)
 renovate.json     # automated version bumps for charts, images, and the ArgoCD install tag
 ```
@@ -659,7 +660,8 @@ A NanoPi R1 at `172.31.86.20` (Armbian, Debian 13, NUT 2.8.1), connected to the 
 outside the cluster because it has to outlast the nodes it shuts down. Its power supply must be on a
 **battery-backed** outlet, and its network port on VLAN 86.
 
-It isn't managed from this repo. These are the settings that matter in `/etc/nut/`:
+Its config files are in `nanopi-r1/`, laid out as on the device. Nothing syncs them automatically: after a
+change on either side, use `deploy.sh` (see below). These are the settings that matter in `/etc/nut/`:
 
 | File            | Setting                                    | Why                                                                                    |
 | --------------- | ------------------------------------------ | -------------------------------------------------------------------------------------- |
@@ -684,6 +686,20 @@ ssh dyego@172.31.86.20 'upsc eaton@localhost'      # status (OL = mains, OB = ba
 ssh dyego@172.31.86.20 'upsc -c eaton@localhost'   # connected clients
 ```
 
+**Config files**: `upsd.users.tpl` and `upsmon.conf.tpl` hold 1Password references (items
+`homelab-nut-admin` and `homelab-nut-talos` in the `Kubernetes` vault). `deploy.sh` renders them in memory
+with `op inject`, so the passwords never reach the disk of the workstation or the terminal.
+
+```bash
+nanopi-r1/deploy.sh         # read-only: compares every file with the NanoPi (content, owner, mode)
+nanopi-r1/deploy.sh apply   # installs them all, without restarting anything
+ssh dyego@172.31.86.20 'sudo systemctl daemon-reload && sudo systemctl restart nut-driver@eaton nut-server nut-monitor'
+```
+
+**Rebuilding it**: install Armbian, give it a static DHCP lease for `172.31.86.20`, and set up SSH key
+access and passwordless `sudo` for `dyego`. Then `sudo apt install nut`, run `deploy.sh apply`, enable the
+LED service (`sudo systemctl enable nanopi-leds`) and reboot. This hasn't been tried from scratch yet.
+
 ### NUT clients (the nodes)
 
 Every node runs the [`nut-client`](https://github.com/siderolabs/extensions/tree/main/power/nut-client)
@@ -695,8 +711,8 @@ Talos extension, listed in `talos/cluster.yaml`. Its config is an `ExtensionServ
   and is gitignored. Render it with `op inject` (see [Omni](#omni-cluster-management)). Without it,
   `omnictl cluster template` commands fail.
 
-To rotate the password, change it in `upsd.users` on the NanoPi and in 1Password, restart `nut-server`,
-render again and `sync`.
+To rotate the password, change it in 1Password, run `nanopi-r1/deploy.sh apply` and restart `nut-server`,
+then render again and `sync`.
 
 After a sync, check the service on every node, and that `upsc -c` on the NanoPi lists all five:
 
