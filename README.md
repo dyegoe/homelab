@@ -1089,7 +1089,7 @@ Adding an app is one `config.json` plus the 1Password items it references — th
 | `cloudnative-pg`                | `0`       | yes       | CloudNativePG Postgres operator (`cnpg-system` namespace) - webhook `caBundle` is self-managed by the operator at runtime, so it's excluded via `ignoreDifferences`              |
 | `omni-backup-check`             | `0`       | yes       | CronJob that fails (→ `KubeJobFailed`) when Omni's etcd backups stop landing in R2 — see [Etcd backups](#etcd-backups)                                                           |
 | `plugin-barman-cloud`           | `1`       | yes       | CNPG-I Barman Cloud backup plugin (`cnpg-system`) - after `cloudnative-pg` (needs its CRDs) and `cert-manager` (chart creates an `Issuer` + mTLS `Certificate`s)                 |
-| `remote-herdr`                  | `0`       | not yet   | SSH-reachable herdr and Claude Code sessions, applied by hand first, so automated sync follows after a clean manual sync — see [Remote herdr sessions](#remote-herdr-sessions)   |
+| `remote-herdr`                  | `0`       | yes       | SSH-reachable herdr and Claude Code sessions — see [Remote herdr sessions](#remote-herdr-sessions)                                                                               |
 | `snmp-exporter`                 | `0`       | yes       | snmp_exporter polling the MikroTik routers (SNMPv3) and switch (SNMPv2c) on VLAN 85, one ServiceMonitor per device (`monitoring`)                                                |
 | `kargo`                         | `1`       | yes       | Platform; the hosted apps (`website`, `helloworld`, `catering-calculator`) are provisioned via `charts/tenant` — see [Kargo](#kargo)                                             |
 
@@ -2320,7 +2320,8 @@ workspaces that have Claude panes ([herdr#6592](https://github.com/herdrdev/herd
 
 ### Maintenance
 
-Each of these restarts the pod, so finish or pause running work first.
+Each of these restarts the pod, so finish or pause running work first. For a new image tag, the restart
+happens as soon as the change is merged, because ArgoCD syncs it automatically.
 
 - **Updating herdr or Claude Code**: bump `HERDR_VERSION` and `HERDR_SHA256`, or `CLAUDE_VERSION`, in
   the image repo's `Dockerfile`. Merging there publishes a new version. Then change the image tag in
