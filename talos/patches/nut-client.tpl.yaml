@@ -1,0 +1,12 @@
+# Cluster-wide Talos config patch: NUT client, powers the node off when the UPS server says so (#320).
+# Holds a 1Password reference; talos/cluster.yaml uses the gitignored rendered copy. Render first:
+#   op inject -i talos/patches/nut-client.tpl.yaml -o talos/patches/nut-client.rendered.yaml
+---
+apiVersion: v1alpha1
+kind: ExtensionServiceConfig
+name: nut-client
+configFiles:
+  - content: |-
+      MONITOR eaton@172.31.86.20 1 talos "{{ op://Kubernetes/homelab-nut-talos/password }}" secondary
+      SHUTDOWNCMD "/sbin/poweroff"
+    mountPath: /usr/local/etc/nut/upsmon.conf

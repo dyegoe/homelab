@@ -88,6 +88,10 @@ are closed as _not planned_, so the reasoning stays searchable. The longer write
   - [Omni (cluster management)](#omni-cluster-management)
     - [Etcd backups](#etcd-backups)
   - [Full cluster shutdown](#full-cluster-shutdown)
+  - [UPS and clean shutdown (NUT)](#ups-and-clean-shutdown-nut)
+    - [NUT server (NanoPi R1)](#nut-server-nanopi-r1)
+    - [NUT clients (the nodes)](#nut-clients-the-nodes)
+    - [Tests and what's still open](#tests-and-whats-still-open)
   - [Cluster Upgrades](#cluster-upgrades)
     - [Upgrading Talos Linux](#upgrading-talos-linux)
       - [Known issue (resolved): kexec reboot hung a node during upgrades](#known-issue-resolved-kexec-reboot-hung-a-node-during-upgrades)
@@ -208,6 +212,7 @@ a second disk can give Longhorn the whole disk instead, by overriding the cluste
   - 172.31.86.13 (ruhnu.nodes.ee)
   - 172.31.86.14 (sorgu.nodes.ee)
   - 172.31.86.15 (vormsi.nodes.ee)
+- NUT server (NanoPi R1): 172.31.86.20, see [UPS and clean shutdown (NUT)](#ups-and-clean-shutdown-nut)
 - Cilium BGP peering with Mikrotik router — see [Advanced Networking](#advanced-networking)
 
 ### Talos Linux installation
@@ -236,7 +241,8 @@ To add or replace a node now (sorgu, 2026-12, is the worked example):
 
 2. **Media**: in the Omni UI, **Download Installation Media**: the `talos.version` from
    `talos/cluster.yaml`, `amd64`, SecureBoot ISO, with the `systemExtensions` from the same file
-   (`siderolabs/iscsi-tools`, `siderolabs/util-linux-tools`, both needed by Longhorn). The image
+   (`siderolabs/iscsi-tools` and `siderolabs/util-linux-tools` for Longhorn, `siderolabs/nut-client`
+   for the [UPS](#ups-and-clean-shutdown-nut)). The image
    carries the Omni join token (treat it as a secret, delete it after). Write it to a USB stick (check
    the device with `lsblk -d -o NAME,SIZE,MODEL,TRAN` first):
 
@@ -412,11 +418,18 @@ in, so use `omnictl` / the Omni UI (not direct `talosctl apply-config`).
   (`talos/healthchecks/`, with its RBAC in `talos/manifests/`). Change it in git, open a PR, then:
 
   ```bash
+  # Fresh clone, or the template or password changed: render the gitignored NUT patch first
+  op inject -f -i talos/patches/nut-client.tpl.yaml -o talos/patches/nut-client.rendered.yaml
+
   omnictl cluster template validate -f talos/cluster.yaml
   omnictl cluster template diff -f talos/cluster.yaml     # review: only what the PR changed
   omnictl cluster template sync -f talos/cluster.yaml
   omnictl cluster template status -f talos/cluster.yaml   # waits until the cluster is ready
   ```
+
+  The template needs `talos/patches/nut-client.rendered.yaml`, which is not in git because it holds the
+  NUT password (see [NUT clients](#nut-clients-the-nodes)). `diff` prints that password when the patch
+  changes, so don't paste its output anywhere unchecked.
 
   Sync creates, updates and **deletes** the resources the template owns, so make changes in the
   template, not in the UI: a later sync overwrites UI edits. Before syncing after a while, `diff`
@@ -427,8 +440,8 @@ in, so use `omnictl` / the Omni UI (not direct `talosctl apply-config`).
 
   The template was adopted on 2026-10-27 from `omnictl cluster template export`, with `idOverride`
   keeping the existing ConfigPatch IDs, so the first sync only changed comments and added the
-  extensions list, the healthcheck and its RBAC. All four nodes run schematic `bf286844…` (checked
-  2026-12-22 with `talosctl get extensions`); adding or removing an extension changes the ID and
+  extensions list, the healthcheck and its RBAC. All nodes run the same schematic (check it with
+  `talosctl get extensions`); adding or removing an extension changes the ID and
   triggers a rolling upgrade. Never publish the full ID: anyone who has it can download the schematic
   from Image Factory without logging in, and it embeds the Omni join token.
 
@@ -538,24 +551,26 @@ It recreates the cluster from the template with a `bootstrapSpec` that points at
 
 ## Full cluster shutdown
 
-For powering off all five nodes at once (moving hardware, power work). Last used 2026-11-08, with the
-three control planes only, to move the nodes into the wall rack. It's mutating, so the user runs it.
+For powering off all five nodes at once (moving hardware, power work). Last used 2026-12-31, to move
+the rack onto the UPS (before that on 2026-11-08, with the three control planes only). It's mutating,
+so the user runs it.
 
 **Why `--force`**: by default `talosctl shutdown` cordons and drains the node first. That works for
 one node, not all of them. After the second control plane goes down, etcd has 1 of 3 members and no quorum, so
 the API is gone and the last drain can't finish. The last node also has nowhere to evict to, and
 Longhorn's instance-manager PodDisruptionBudgets block its drain anyway. `--force` skips the
 cordon/drain. The kubelet still terminates pods ("Pod was terminated in response to imminent node
-shutdown"), and Longhorn reattaches the volumes on boot.
+shutdown"), and Longhorn reattaches the volumes on boot. Expect them to go `faulted` for a moment first:
+on 2026-12-31 all 7 did, for up to about a minute, and then recovered by themselves.
 
 **Before**: start from a healthy cluster (every node Ready, every Longhorn volume `healthy`). A
 local etcd snapshot is cheap insurance, since the Omni [backups](#etcd-backups) only restore
-through Omni:
+through Omni. Keep it out of this repo, as it contains the cluster's Secrets:
 
 ```bash
 kubectl get nodes
 kubectl -n longhorn-system get volumes.longhorn.io
-talosctl -n 172.31.86.11 etcd snapshot ./etcd-pre-shutdown-$(date +%F).db
+talosctl -n 172.31.86.11 etcd snapshot ~/etcd-pre-shutdown-$(date +%F).db
 ```
 
 **Shut down** all five together:
@@ -615,6 +630,96 @@ the API answers. The workers, sorgu and vormsi, have no etcd member. Then check:
   kubectl -n longhorn-system rollout restart \
     deploy/csi-attacher deploy/csi-provisioner deploy/csi-resizer deploy/csi-snapshotter
   ```
+
+## UPS and clean shutdown (NUT)
+
+An Eaton 3S850D (850 VA / 510 W) powers the rack: the five nodes, the CSS326 and the NUT server. The aim
+is to ride out short power cuts, and to shut the nodes down cleanly in long ones. Tracked in
+[#320](https://github.com/dyegoe/homelab/issues/320), which has the measurements and test logs.
+
+> **Status (2026-12-31)**: short cuts are covered. The clean shutdown is **not active yet**: the timer
+> on the NUT server only writes to the log until all five nodes are connected to it.
+
+How a long cut is meant to go:
+
+1. The UPS switches to battery. After 180 s on battery the NUT server sends a forced shutdown (FSD). If
+   mains returns before that, the timer is cancelled. A battery at 20% also triggers it.
+2. `nut-client` on each node runs `/sbin/poweroff`, a normal Talos shutdown with a drain.
+3. The NUT server waits `FINALDELAY` (600 s) for the nodes, halts, and tells the UPS to switch off its
+   outlets 20 s later.
+4. When mains is back, the outlets switch on and everything boots by itself (_After Power Loss_ is set to
+   _Power On_ in every BIOS).
+
+> **Warning**: `upsmon -c fsd` on the NUT server is not a dry run. It switches off the whole rack, even
+> while on mains.
+
+### NUT server (NanoPi R1)
+
+A NanoPi R1 at `172.31.86.20` (Armbian, Debian 13, NUT 2.8.1), connected to the UPS over USB. It lives
+outside the cluster because it has to outlast the nodes it shuts down. Its power supply must be on a
+**battery-backed** outlet, and its network port on VLAN 86.
+
+It isn't managed from this repo. These are the settings that matter in `/etc/nut/`:
+
+| File            | Setting                                    | Why                                                                                    |
+| --------------- | ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `nut.conf`      | `MODE=netserver`                           | Serves the nodes over the network                                                      |
+| `nut.conf`      | `POWEROFF_WAIT=60`                         | Reboots instead of staying halted if the outlets never lose power                      |
+| `ups.conf`      | `driver = usbhid-ups`, `port = auto`       | Section `[eaton]`                                                                      |
+| `ups.conf`      | `ondelay = 90`                             | Keeps the outlets off for longer. With the default 30, the NanoPi didn't start again   |
+| `upsd.conf`     | `LISTEN 0.0.0.0 3493`                      | Reachable from the nodes                                                               |
+| `upsd.users`    | `[admin]` (primary), `[talos]` (secondary) | The nodes log in as `talos`                                                            |
+| `upsmon.conf`   | `FINALDELAY 600`                           | Time for the nodes to shut down. A starting value, to adjust after timing a real one   |
+| `upsmon.conf`   | `NOTIFYCMD /usr/local/bin/nut-led.sh`      | Sets the LAN LED (solid on mains, blinking on battery), then hands over to `upssched`  |
+| `upssched.conf` | `START-TIMER onbatt-shutdown 180`          | On `ONBATT`, cancelled on `ONLINE`. Runs `/usr/local/bin/upssched-cmd.sh` when it ends |
+
+Why `FINALDELAY` is so long: `nut-client` can't skip the node drain
+([extensions#1391](https://github.com/siderolabs/extensions/issues/1391), where it took about 6 minutes per
+node), and this cluster has PodDisruptionBudgets that block a drain when every node goes down together.
+
+Useful checks:
+
+```bash
+ssh dyego@172.31.86.20 'upsc eaton@localhost'      # status (OL = mains, OB = battery), charge, runtime, load
+ssh dyego@172.31.86.20 'upsc -c eaton@localhost'   # connected clients
+```
+
+### NUT clients (the nodes)
+
+Every node runs the [`nut-client`](https://github.com/siderolabs/extensions/tree/main/power/nut-client)
+Talos extension, listed in `talos/cluster.yaml`. Its config is an `ExtensionServiceConfig` patch:
+
+- `talos/patches/nut-client.tpl.yaml` is in git and holds a 1Password reference (item `homelab-nut-talos`
+  in the `Kubernetes` vault).
+- `talos/patches/nut-client.rendered.yaml` is what `talos/cluster.yaml` uses. It holds the real password
+  and is gitignored. Render it with `op inject` (see [Omni](#omni-cluster-management)). Without it,
+  `omnictl cluster template` commands fail.
+
+To rotate the password, change it in `upsd.users` on the NanoPi and in 1Password, restart `nut-server`,
+render again and `sync`.
+
+After a sync, check the service on every node, and that `upsc -c` on the NanoPi lists all five:
+
+```bash
+talosctl -n kihnu,muhu,ruhnu,sorgu,vormsi service ext-nut-client
+```
+
+### Tests and what's still open
+
+Tested on 2026-12-31, without the nodes: a forced shutdown on battery, with mains returning both after and
+before the outlets switched off. In both cases everything started again by itself. The timer was tested
+with 15 s: it fires, and it is cancelled when mains returns.
+
+Measured on the real load at 67% charge: 136 W (20%), with an estimated 16-17 minutes of runtime.
+
+Still open, in this order:
+
+1. Sync the extension, and check that all five nodes are connected.
+2. Enable `upsmon -c fsd` in `/usr/local/bin/upssched-cmd.sh`.
+3. Time a real shutdown and the runtime on a full battery, then adjust the timer and `FINALDELAY`. Both
+   together must fit in the runtime. The 20% trigger alone is too late: by the UPS's estimate it leaves
+   only about 5 minutes.
+4. Do a full unplug test with the nodes connected.
 
 ## Cluster Upgrades
 
