@@ -1,0 +1,17 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: remote-herdr
+  namespace: remote-herdr
+  annotations:
+    # Fixed, because the laptop's SSH config points to it.
+    lbipam.cilium.io/ips: 172.31.100.100
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: remote-herdr
+  ports:
+    - name: ssh
+      port: 2222
+      targetPort: ssh

@@ -25,3 +25,4 @@ resources:
   - omni-backup-check.yaml
   - plugin-barman-cloud.yaml
   - snmp-exporter.yaml
+  - remote-herdr.yaml

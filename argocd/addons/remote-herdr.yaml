@@ -1,0 +1,29 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: remote-herdr
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: addons
+  source:
+    repoURL: https://github.com/dyegoe/homelab.git
+    path: addons/remote-herdr
+    targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: remote-herdr
+  # No `automated` yet: the resources were first applied by hand, so the first sync is manual (see
+  # README.md, "Adopting existing (non-GitOps) resources"). No CreateNamespace either: the Namespace
+  # is a manifest, because it carries the Pod Security labels.
+  syncPolicy:
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
