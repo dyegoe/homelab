@@ -1434,7 +1434,7 @@ for how that migration was done) — rotation is no longer a manual `kubectl pat
 `password`. Rotate roughly every 30-90 days as best practice.
 
 **To rotate:** update the `password` field on that 1Password item with the new PAT. ESO reconciles the
-`repo-gh-dyegoe-homelab` Secret from the item on its `refreshInterval` (`1h` on this `ExternalSecret`)
+`repo-gh-dyegoe-homelab` Secret from the item on its `refreshInterval` (`24h` on this `ExternalSecret`)
 — no `kubectl` required, but to force it immediately instead of waiting:
 
 ```bash
@@ -1607,7 +1607,7 @@ kind: ExternalSecret
 metadata:
   name: SECRET_NAME
 spec:
-  refreshInterval: 1h
+  refreshInterval: 24h
   secretStoreRef:
     kind: ClusterSecretStore
     name: onepassword
@@ -1633,6 +1633,19 @@ There is no annotation-based auto-inject equivalent to the old Operator's
 explicit `ExternalSecret` resource instead, which is more verbose but fully reviewable in a diff
 (the same tradeoff this repo already made for Helm values vs `--set`, see
 [Architecture](#architecture)).
+
+### Refresh interval and the 1Password rate limit
+
+Use `refreshInterval: 24h`. 1Password allows this account 1,000 service-account requests per 24 hours, for
+all tokens together ([rate limits](https://www.1password.dev/service-accounts/rate-limits/)). At `1h`, 26
+ExternalSecrets made about 47 calls per hour, close to that limit. On 2027-01-01 it ran out soon after a full
+cluster restart, when ESO fetches everything again, and 14 ExternalSecrets failed with `rate limit exceeded`.
+
+- Existing Secrets keep their last synced values, so running workloads are not affected.
+- It clears by itself when the limit resets. Don't restart ESO: that only makes it fetch everything again.
+- Check the usage and the reset time with `op service-account ratelimit k8s-eso`.
+- A changed 1Password item can take up to a day to sync. To apply it now:
+  `kubectl -n <ns> annotate externalsecret <name> force-sync=$(date +%s) --overwrite`.
 
 ### Known gotcha: URLs, Notes, and Sections aren't extracted
 
@@ -1687,7 +1700,7 @@ kubectl create secret docker-registry ghcr-pull \
   --dry-run=client -o jsonpath='{.data.\.dockerconfigjson}' | base64 -d
 ```
 
-After renewing a PAT, ESO only picks it up on the next `refreshInterval` (1h). To apply it now,
+After renewing a PAT, ESO only picks it up on the next `refreshInterval` (24h). To apply it now,
 force-sync the app's ExternalSecrets (`kargo-image-auth` in `<app>`, `ghcr-pull` in `<app>-dev`/
 `<app>-prd`) with `kubectl annotate externalsecret -n <ns> <name> force-sync=$(date +%s)
 --overwrite`, then make the Warehouse retry with `kubectl annotate warehouse -n <app> <app>
@@ -1716,7 +1729,7 @@ anything. Once ESO is up, it can take over managing that Secret:
      name: repo-gh-dyegoe-homelab
      namespace: argocd
    spec:
-     refreshInterval: 1h
+     refreshInterval: 24h
      secretStoreRef:
        kind: ClusterSecretStore
        name: onepassword
@@ -2287,7 +2300,7 @@ metadata:
   name: catering-calculator-r2-backup
   namespace: cnpg-restore-drill
 spec:
-  refreshInterval: 1h
+  refreshInterval: 24h
   secretStoreRef:
     kind: ClusterSecretStore
     name: onepassword
