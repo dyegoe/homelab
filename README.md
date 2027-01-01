@@ -638,8 +638,9 @@ An Eaton 3S850D (850 VA / 510 W) powers the rack: the five nodes, the CSS326 and
 is to ride out short power cuts, and to shut the nodes down cleanly in long ones. Tracked in
 [#320](https://github.com/dyegoe/homelab/issues/320), which has the measurements and test logs.
 
-> **Status (2026-12-31)**: active. All five nodes are connected to the NUT server, and the timer
-> starts a real shutdown. The full sequence has **not been tested with the nodes yet**, see
+> **Status (2027-01-01)**: the automatic shutdown is **off**. The first test with the nodes failed, so
+> `nut-monitor` is stopped on the NUT server. Short cuts are covered, but in a long one the nodes run until
+> the battery is empty and lose power. Don't start `nut-monitor` before every node has `SHUTDOWNEXIT no`, see
 > [Tests and what's still open](#tests-and-whats-still-open).
 
 How a long cut is meant to go:
@@ -647,7 +648,7 @@ How a long cut is meant to go:
 1. The UPS switches to battery. After 300 s on battery the NUT server sends a forced shutdown (FSD). If
    mains returns before that, the timer is cancelled. A battery at 20% also triggers it. Once the
    shutdown has started, mains returning doesn't stop it.
-2. `nut-client` on each node runs `/sbin/poweroff`, a normal Talos shutdown with a drain.
+2. `nut-client` on each node runs `/sbin/poweroff` once, a normal Talos shutdown with a drain.
 3. The NUT server waits `FINALDELAY` (600 s) for the nodes, halts, and tells the UPS to switch off its
    outlets 20 s later.
 4. When mains is back, the outlets switch on and everything boots by itself (_After Power Loss_ is set to
@@ -713,6 +714,13 @@ Talos extension, listed in `talos/cluster.yaml`. Its config is an `ExtensionServ
   and is gitignored. Render it with `op inject` (see [Omni](#omni-cluster-management)). Without it,
   `omnictl cluster template` commands fail.
 
+`SHUTDOWNEXIT no` in that config matters. By default `upsmon` exits after running `/sbin/poweroff`. The
+extension has `restart: always`, so Talos starts it again, it still sees the shutdown signal, and it asks for
+another shutdown, which cancels the one in progress
+([extensions#1084](https://github.com/siderolabs/extensions/issues/1084), closed without a fix). With
+[`SHUTDOWNEXIT no`](https://networkupstools.org/docs/man/upsmon.conf.html) it keeps running, so there is
+nothing to restart.
+
 To rotate the password, change it in 1Password, run `nanopi-r1/deploy.sh apply` and restart `nut-server`,
 then render again and `sync`.
 
@@ -730,15 +738,26 @@ with 15 s: it fires, and it is cancelled when mains returns.
 
 Measured on the real load at 67% charge: 136 W (20%), with an estimated 16-17 minutes of runtime.
 
+**First test with the nodes, 2027-01-01: failed, aborted in time**
+([timeline](https://github.com/dyegoe/homelab/issues/320#issuecomment-8286278315)). The shutdown signal came
+after 5 minutes, as planned, but `nut-client` kept restarting the shutdown. Four nodes were still on after
+almost 14 minutes, and the outlets would have switched off at about 15:30. The battery went from 100% to 43%.
+Once the signal was cleared, the last three nodes needed about 6 minutes.
+
+`SHUTDOWNEXIT no` is the fix. It was tested with the same NUT version (2.8.5) in a container, not on the nodes
+yet: one `poweroff` call instead of a new one every few seconds, also on low battery and when the NUT server
+goes away.
+
 Still open, in this order:
 
-1. Time a real shutdown and the runtime on a full battery, then adjust the timer and `FINALDELAY`. Both
-   together must fit in the runtime. The 20% trigger alone is too late: by the UPS's estimate it leaves
-   only about 5 minutes.
-2. Do a full unplug test with the nodes connected.
-3. The goal is to ride out about 30 minutes, which this UPS can't do for the whole rack by its own
-   estimate. After measuring, decide between keeping it as it is, switching the workers off early, or a
-   UPS with a larger battery.
+1. Sync `SHUTDOWNEXIT no` to the nodes, then start `nut-monitor` again.
+2. Repeat the full unplug test on a full battery. Expected: nodes off 11-12 minutes after the cut, before the
+   outlets switch off. Then adjust the timer and `FINALDELAY` if needed.
+3. After a full restart, check HTTPS, pending pods and ExternalSecrets. On 2027-01-01 the gateway stayed down
+   until the Cilium operator was restarted ([#278](https://github.com/dyegoe/homelab/issues/278)).
+4. The goal is to ride out about 30 minutes, which this UPS can't do for the whole rack: at the measured rate
+   the battery reaches 20% after roughly 20 minutes. Decide between keeping it as it is, switching the workers
+   off early, or a UPS with a larger battery.
 
 ## Cluster Upgrades
 
